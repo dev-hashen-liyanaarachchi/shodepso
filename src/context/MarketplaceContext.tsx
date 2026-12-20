@@ -487,7 +487,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setProducts(productsRes.data.map(mapProduct));
       }
 
-      if (ordersRes.data) {
+      if (ordersRes.error) {
+        console.error("Failed to fetch orders:", ordersRes.error.message);
+      } else if (ordersRes.data) {
         setOrders(ordersRes.data.map(mapOrder));
       }
 
@@ -732,6 +734,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   // ================= LIVE ORDERS + R2 BANK SLIP UPLOAD =================
   const placeOrder = async (input: PlaceOrderInput): Promise<Order | null> => {
+    const {
+      data: { user: liveAuthUser },
+    } = await supabase.auth.getUser();
+    const resolvedCustomerId = liveAuthUser?.id || currentUser?.id || null;
+
     const orderId = crypto.randomUUID();
     const orderNumber = `SHD-${new Date().getFullYear()}-${Math.floor(
       1000 + Math.random() * 9000
@@ -798,7 +805,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const { error: orderErr } = await supabase.from("orders").insert({
       id: orderId,
       order_number: orderNumber,
-      customer_id: currentUser?.id || null,
+      customer_id: resolvedCustomerId,
       customer_name: input.customerName,
       customer_email: input.customerEmail,
       customer_phone: input.customerPhone,

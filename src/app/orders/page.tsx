@@ -1,8 +1,15 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
-import { BadgeCheck, CheckCircle2, Clock, Package, Truck } from "lucide-react";
+import {
+  BadgeCheck,
+  CheckCircle2,
+  Clock,
+  Package,
+  RefreshCw,
+  Truck,
+} from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { OrderItemStatus } from "@/types/marketplace";
@@ -17,7 +24,23 @@ const STEPS: { key: OrderItemStatus; label: string }[] = [
 ];
 
 export default function OrdersTrackingPage() {
-  const { orders, currentUser, getVendorById } = useMarketplace();
+  const { orders, currentUser, getVendorById, refreshData, loading } =
+    useMarketplace();
+
+  useEffect(() => {
+    if (currentUser) {
+      void refreshData();
+    }
+  }, [currentUser, refreshData]);
+
+  const myOrders = currentUser
+    ? orders.filter(
+        (o) =>
+          o.customerId === currentUser.id ||
+          o.customerEmail.toLowerCase() === currentUser.email.toLowerCase() ||
+          currentUser.role === "admin"
+      )
+    : [];
 
   return (
     <StoreShell>
@@ -31,12 +54,24 @@ export default function OrdersTrackingPage() {
               Track your real-time Supabase orders from checkout to doorstep delivery
             </p>
           </div>
-          <Link
-            href="/shop"
-            className="px-5 py-2.5 rounded-2xl bg-[#091322] text-white text-xs font-bold w-fit"
-          >
-            Shop Marketplace
-          </Link>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void refreshData()}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-white border border-slate-200 hover:border-[#22A8E3] text-xs font-bold text-[#091322] cursor-pointer"
+            >
+              <RefreshCw
+                className={cn("w-3.5 h-3.5 text-[#22A8E3]", loading && "animate-spin")}
+              />
+              Refresh
+            </button>
+            <Link
+              href="/shop"
+              className="px-5 py-2.5 rounded-2xl bg-[#091322] text-white text-xs font-bold w-fit"
+            >
+              Shop Marketplace
+            </Link>
+          </div>
         </div>
 
         {!currentUser ? (
@@ -55,7 +90,7 @@ export default function OrdersTrackingPage() {
               Sign In
             </Link>
           </div>
-        ) : orders.length === 0 ? (
+        ) : myOrders.length === 0 ? (
           <div className="rounded-3xl bg-white border border-slate-200 p-12 text-center space-y-3">
             <Package className="w-10 h-10 text-[#22A8E3] mx-auto" />
             <h2 className="text-base font-extrabold text-[#091322]">
@@ -73,7 +108,7 @@ export default function OrdersTrackingPage() {
           </div>
         ) : (
           <div className="space-y-6">
-            {orders.map((order) => (
+            {myOrders.map((order) => (
               <div
                 key={order.id}
                 className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden"

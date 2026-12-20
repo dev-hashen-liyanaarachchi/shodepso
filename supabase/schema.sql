@@ -299,16 +299,48 @@ create policy "Vendor owner or admin can delete products" on public.products
     or public.is_admin()
   );
 
+-- Non-recursive SECURITY DEFINER helpers for Orders <-> Order Items RLS
+create or replace function public.is_vendor_of_order(target_order_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.order_items oi
+    join public.vendors v on v.id = oi.vendor_id
+    where oi.order_id = target_order_id
+      and v.owner_id = auth.uid()
+  );
+$$;
+
+create or replace function public.is_customer_of_order(target_order_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.orders o
+    where o.id = target_order_id
+      and (
+        o.customer_id = auth.uid()
+        or lower(o.customer_email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+      )
+  );
+$$;
+
 -- Orders & Order Items
 create policy "Customers view own orders" on public.orders
   for select using (
     customer_id = auth.uid()
+    or lower(customer_email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or public.is_vendor_of_order(id)
     or public.is_admin()
-    or exists (
-      select 1 from public.order_items oi
-      join public.vendors v on v.id = oi.vendor_id
-      where oi.order_id = orders.id and v.owner_id = auth.uid()
-    )
   );
 create policy "Customers create orders" on public.orders
   for insert with check (customer_id = auth.uid() or customer_id is null);
@@ -317,7 +349,7 @@ create policy "Admin updates orders" on public.orders
 
 create policy "View order items by owner, vendor or admin" on public.order_items
   for select using (
-    exists (select 1 from public.orders o where o.id = order_id and o.customer_id = auth.uid())
+    public.is_customer_of_order(order_id)
     or exists (select 1 from public.vendors v where v.id = vendor_id and v.owner_id = auth.uid())
     or public.is_admin()
   );
