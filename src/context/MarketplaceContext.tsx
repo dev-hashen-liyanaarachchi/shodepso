@@ -25,7 +25,7 @@ import {
   VendorStatus,
 } from "@/types/marketplace";
 import { createClient } from "@/lib/supabase/client";
-import { resolveMediaUrl, uploadFileToR2 } from "@/lib/r2";
+import { deleteFilesFromR2, resolveMediaUrl, uploadFileToR2 } from "@/lib/r2";
 import { slugify } from "@/lib/utils";
 
 const CART_STORAGE_KEY = "shodepso_shopper_bag_v2";
@@ -73,6 +73,24 @@ interface NewProductInput {
   stock: number;
   imageFiles?: File[];
   fallbackImageUrl?: string;
+  warranty?: string;
+  isFlashDeal?: boolean;
+  variantName?: string;
+  variantOptions?: string;
+}
+
+export interface EditProductInput {
+  productId: string;
+  categorySlug: string;
+  title: string;
+  shortDescription: string;
+  description: string;
+  price: number;
+  compareAtPrice?: number;
+  stock: number;
+  keptImageKeys: string[];
+  removedImageKeys: string[];
+  newImageFiles?: File[];
   warranty?: string;
   isFlashDeal?: boolean;
   variantName?: string;
@@ -152,6 +170,7 @@ interface MarketplaceContextValue {
     logoFile?: File | null;
   }) => Promise<Vendor | null>;
   addVendorProduct: (input: NewProductInput) => Promise<Product | null>;
+  updateVendorProduct: (input: EditProductInput) => Promise<boolean>;
   updateProductStockOrPrice: (
     productId: string,
     price: number,
@@ -1089,6 +1108,77 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return mapProduct(inserted);
   };
 
+  const updateVendorProduct = async (
+    input: EditProductInput
+  ): Promise<boolean> => {
+    const newUploadedKeys: string[] = [];
+
+    if (input.newImageFiles && input.newImageFiles.length > 0) {
+      for (const file of input.newImageFiles) {
+        try {
+          const res = await uploadFileToR2(file, "products", input.productId);
+          newUploadedKeys.push(res.key);
+        } catch (err) {
+          notify(
+            err instanceof Error
+              ? err.message
+              : "Image upload to Cloudflare R2 failed",
+            "warning"
+          );
+          return false;
+        }
+      }
+    }
+
+    const finalImageKeys = [...input.keptImageKeys, ...newUploadedKeys];
+    const opts = input.variantOptions
+      ? input.variantOptions
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : ["Standard"];
+
+    const { error } = await supabase
+      .from("products")
+      .update({
+        category_slug: input.categorySlug,
+        title: input.title.trim(),
+        short_description: input.shortDescription.trim(),
+        description:
+          input.description.trim() ||
+          input.shortDescription.trim() ||
+          input.title.trim(),
+        price: input.price,
+        compare_at_price:
+          input.compareAtPrice && input.compareAtPrice > input.price
+            ? input.compareAtPrice
+            : null,
+        stock: input.stock,
+        images: finalImageKeys,
+        badge: input.isFlashDeal ? "Flash Deal" : "Verified",
+        is_flash_deal: Boolean(input.isFlashDeal),
+        free_shipping: input.price >= settings.freeShippingThreshold,
+        warranty: input.warranty || "1 Year Seller Warranty",
+        variants: [{ name: input.variantName || "Option", options: opts }],
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.productId);
+
+    if (error) {
+      notify(`Failed to update product: ${error.message}`, "warning");
+      return false;
+    }
+
+    // Delete any removed image files from Cloudflare R2
+    if (input.removedImageKeys.length > 0) {
+      await deleteFilesFromR2({ keys: input.removedImageKeys });
+    }
+
+    await refreshData();
+    notify(`Updated "${input.title}" successfully!`, "success");
+    return true;
+  };
+
   const updateProductStockOrPrice = async (
     productId: string,
     price: number,
@@ -1108,6 +1198,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   };
 
   const deleteProduct = async (productId: string) => {
+    const target = products.find((p) => p.id === productId);
+
     const { error } = await supabase
       .from("products")
       .delete()
@@ -1116,8 +1208,25 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       notify(error.message, "warning");
       return;
     }
+
+    // Cascade delete ALL R2 objects under products/{productId}/ + explicit keys
+    const r2Result = await deleteFilesFromR2({
+      prefix: `products/${productId}/`,
+      keys: target?.imageKeys || [],
+    });
+
+    // Clean up local shopper cart / wishlist / compare references
+    setCart((prev) => prev.filter((item) => item.productId !== productId));
+    setWishlist((prev) => prev.filter((id) => id !== productId));
+    setCompareIds((prev) => prev.filter((id) => id !== productId));
+
     await refreshData();
-    notify("Product deleted from database", "info");
+    notify(
+      r2Result.deletedCount > 0
+        ? `Product & ${r2Result.deletedCount} R2 image(s) deleted cleanly!`
+        : "Product deleted from Supabase & R2!",
+      "info"
+    );
   };
 
   const updateOrderItemStatus = async (
@@ -1438,6 +1547,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         addReview,
         applyAsVendor,
         addVendorProduct,
+        updateVendorProduct,
         updateProductStockOrPrice,
         deleteProduct,
         updateOrderItemStatus,

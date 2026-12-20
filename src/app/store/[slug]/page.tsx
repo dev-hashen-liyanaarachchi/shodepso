@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -15,12 +15,16 @@ import {
 } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
 import { ProductCard } from "@/components/store/ProductCard";
+import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { cn } from "@/lib/utils";
+
+const STORE_PAGE_SIZE = 8;
 
 export default function VendorStorefrontPage() {
   const params = useParams<{ slug: string }>();
   const { vendors, products, followedVendorIds, toggleFollowVendor } = useMarketplace();
+  const [page, setPage] = useState(1);
 
   const vendor = vendors.find((v) => v.slug === params.slug);
 
@@ -134,10 +138,24 @@ export default function VendorStorefrontPage() {
             This store hasn&apos;t published any active listings yet.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {storeProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {storeProducts
+                .slice((page - 1) * STORE_PAGE_SIZE, page * STORE_PAGE_SIZE)
+                .map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+            </div>
+            <Pagination
+              currentPage={page}
+              totalItems={storeProducts.length}
+              pageSize={STORE_PAGE_SIZE}
+              onPageChange={(next) => {
+                setPage(next);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              itemLabel="products"
+            />
           </div>
         )}
       </div>

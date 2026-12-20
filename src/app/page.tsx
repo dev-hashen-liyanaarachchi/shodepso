@@ -24,8 +24,11 @@ import { BentoHero, type HeroMoodFilter } from "@/components/store/BentoHero";
 import { ProductCard } from "@/components/store/ProductCard";
 import { StageZeroShowcase } from "@/components/store/StageZeroShowcase";
 import { VendorTrustPods } from "@/components/store/VendorTrustPods";
+import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { cn } from "@/lib/utils";
+
+const HOME_PAGE_SIZE = 8;
 
 const CATEGORY_ICON_MAP: Record<
   string,
@@ -46,6 +49,7 @@ export default function HomePage() {
   const { categories, products, loading } = useMarketplace();
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [mood, setMood] = useState<HeroMoodFilter>("all");
+  const [gridPage, setGridPage] = useState(1);
 
   const activeProducts = useMemo(
     () => products.filter((p) => p.status === "active"),
@@ -67,6 +71,7 @@ export default function HomePage() {
   const handleMoodChange = (nextMood: HeroMoodFilter) => {
     setMood(nextMood);
     setSelectedCategory("all");
+    setGridPage(1);
   };
 
   return (
@@ -217,14 +222,30 @@ export default function HomePage() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {filteredProducts.slice(0, 8).map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                showFlashProgress={mood === "flash" || Boolean(product.isFlashDeal)}
-              />
-            ))}
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {filteredProducts
+                .slice((gridPage - 1) * HOME_PAGE_SIZE, gridPage * HOME_PAGE_SIZE)
+                .map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    showFlashProgress={mood === "flash" || Boolean(product.isFlashDeal)}
+                  />
+                ))}
+            </div>
+            <Pagination
+              currentPage={gridPage}
+              totalItems={filteredProducts.length}
+              pageSize={HOME_PAGE_SIZE}
+              onPageChange={(next) => {
+                setGridPage(next);
+                document
+                  .getElementById("marketplace-grid")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              itemLabel="products"
+            />
           </div>
         )}
       </section>

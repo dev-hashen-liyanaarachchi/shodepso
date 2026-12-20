@@ -62,3 +62,24 @@ export async function uploadFileToR2(
     url: resolveMediaUrl(data.key),
   };
 }
+
+export async function deleteFilesFromR2(options: {
+  keys?: string[];
+  prefix?: string;
+}): Promise<{ ok: boolean; deletedCount: number }> {
+  try {
+    const res = await fetch("/api/media/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+    });
+    if (!res.ok) return { ok: false, deletedCount: 0 };
+    const data = (await res.json()) as { ok?: boolean; deletedCount?: number };
+    return {
+      ok: Boolean(data.ok),
+      deletedCount: Number(data.deletedCount || 0),
+    };
+  } catch {
+    return { ok: false, deletedCount: 0 };
+  }
+}

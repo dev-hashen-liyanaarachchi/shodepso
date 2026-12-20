@@ -21,6 +21,7 @@ import {
   ShoppingBag,
   Sliders,
   Store,
+  Trash2,
   Users,
   Wallet,
   XCircle,
@@ -38,6 +39,7 @@ import {
   YAxis,
 } from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
+import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { cn, formatLKR } from "@/lib/utils";
 
@@ -65,6 +67,7 @@ export default function AdminPanelPage() {
     updateVendorStatus,
     updateVendorCommission,
     moderateProduct,
+    deleteProduct,
     toggleProductFlashDeal,
     verifyOrderPayment,
     updatePayoutStatus,
@@ -72,6 +75,11 @@ export default function AdminPanelPage() {
   } = useMarketplace();
 
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [vendorsPage, setVendorsPage] = useState(1);
+  const [productsPage, setProductsPage] = useState(1);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [payoutsPage, setPayoutsPage] = useState(1);
+  const PAGE_SIZE = 8;
 
   // CMS Local Form State
   const [announcement, setAnnouncement] = useState(settings.announcementText);
@@ -558,7 +566,9 @@ export default function AdminPanelPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {vendors.map((v) => (
+                    {vendors
+                      .slice((vendorsPage - 1) * PAGE_SIZE, vendorsPage * PAGE_SIZE)
+                      .map((v) => (
                       <tr key={v.id} className="hover:bg-[#F9FCFE]">
                         <td className="px-6 py-3.5 font-extrabold text-[#091322]">
                           <span className="inline-flex items-center gap-1.5">
@@ -616,11 +626,20 @@ export default function AdminPanelPage() {
                 </table>
               </div>
             </div>
+
+            <Pagination
+              currentPage={vendorsPage}
+              totalItems={vendors.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setVendorsPage}
+              itemLabel="vendors"
+            />
           </div>
         )}
 
         {/* 3. PRODUCTS */}
         {activeTab === "products" && (
+          <div className="space-y-4">
           <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100">
               <h2 className="text-base font-extrabold text-[#091322]">
@@ -640,7 +659,9 @@ export default function AdminPanelPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {products.map((p) => {
+                  {products
+                    .slice((productsPage - 1) * PAGE_SIZE, productsPage * PAGE_SIZE)
+                    .map((p) => {
                     const vendor = getVendorById(p.vendorId);
                     return (
                       <tr key={p.id} className="hover:bg-[#F9FCFE]">
@@ -694,11 +715,27 @@ export default function AdminPanelPage() {
                             <button
                               type="button"
                               onClick={() => moderateProduct(p.id, "rejected")}
-                              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-bold cursor-pointer"
                             >
-                              Reject
+                              Hide
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Permanently delete "${p.title}" from Supabase & Cloudflare R2?`
+                                )
+                              ) {
+                                void deleteProduct(p.id);
+                              }
+                            }}
+                            className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 align-middle cursor-pointer"
+                            title="Delete from Supabase & R2"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     );
@@ -706,6 +743,14 @@ export default function AdminPanelPage() {
                 </tbody>
               </table>
             </div>
+          </div>
+          <Pagination
+            currentPage={productsPage}
+            totalItems={products.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setProductsPage}
+            itemLabel="products"
+          />
           </div>
         )}
 
@@ -720,7 +765,10 @@ export default function AdminPanelPage() {
                 No orders placed yet.
               </div>
             ) : (
-              orders.map((order) => (
+              <>
+              {orders
+                .slice((ordersPage - 1) * PAGE_SIZE, ordersPage * PAGE_SIZE)
+                .map((order) => (
                 <div
                   key={order.id}
                   className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
@@ -770,13 +818,22 @@ export default function AdminPanelPage() {
                     )}
                   </div>
                 </div>
-              ))
+              ))}
+              <Pagination
+                currentPage={ordersPage}
+                totalItems={orders.length}
+                pageSize={PAGE_SIZE}
+                onPageChange={setOrdersPage}
+                itemLabel="orders"
+              />
+              </>
             )}
           </div>
         )}
 
         {/* 5. PAYOUTS */}
         {activeTab === "payouts" && (
+          <div className="space-y-4">
           <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100">
               <h2 className="text-base font-extrabold text-[#091322]">
@@ -789,7 +846,9 @@ export default function AdminPanelPage() {
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {payouts.map((pay) => (
+                {payouts
+                  .slice((payoutsPage - 1) * PAGE_SIZE, payoutsPage * PAGE_SIZE)
+                  .map((pay) => (
                   <div
                     key={pay.id}
                     className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -823,6 +882,14 @@ export default function AdminPanelPage() {
                 ))}
               </div>
             )}
+          </div>
+          <Pagination
+            currentPage={payoutsPage}
+            totalItems={payouts.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPayoutsPage}
+            itemLabel="payouts"
+          />
           </div>
         )}
 

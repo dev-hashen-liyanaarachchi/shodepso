@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   BadgeCheck,
@@ -11,9 +11,12 @@ import {
   Truck,
 } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
+import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { OrderItemStatus } from "@/types/marketplace";
 import { cn, formatLKR } from "@/lib/utils";
+
+const ORDERS_PAGE_SIZE = 5;
 
 const STEPS: { key: OrderItemStatus; label: string }[] = [
   { key: "pending", label: "Placed" },
@@ -26,6 +29,7 @@ const STEPS: { key: OrderItemStatus; label: string }[] = [
 export default function OrdersTrackingPage() {
   const { orders, currentUser, getVendorById, refreshData, loading } =
     useMarketplace();
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (currentUser) {
@@ -108,7 +112,9 @@ export default function OrdersTrackingPage() {
           </div>
         ) : (
           <div className="space-y-6">
-            {myOrders.map((order) => (
+            {myOrders
+              .slice((page - 1) * ORDERS_PAGE_SIZE, page * ORDERS_PAGE_SIZE)
+              .map((order) => (
               <div
                 key={order.id}
                 className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden"
@@ -241,6 +247,16 @@ export default function OrdersTrackingPage() {
                 </div>
               </div>
             ))}
+            <Pagination
+              currentPage={page}
+              totalItems={myOrders.length}
+              pageSize={ORDERS_PAGE_SIZE}
+              onPageChange={(next) => {
+                setPage(next);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              itemLabel="orders"
+            />
           </div>
         )}
       </div>

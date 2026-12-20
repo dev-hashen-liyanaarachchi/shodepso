@@ -1,13 +1,17 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { BadgeCheck, MapPin, Star, Store, Users } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
+import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
+
+const STORES_PAGE_SIZE = 9;
 
 export default function StoresDirectoryPage() {
   const { vendors, products } = useMarketplace();
+  const [page, setPage] = useState(1);
   const approvedVendors = vendors.filter((v) => v.status === "approved");
 
   return (
@@ -34,7 +38,9 @@ export default function StoresDirectoryPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {approvedVendors.map((vendor) => {
+          {approvedVendors
+            .slice((page - 1) * STORES_PAGE_SIZE, page * STORES_PAGE_SIZE)
+            .map((vendor) => {
             const count = products.filter(
               (p) => p.vendorId === vendor.id && p.status === "active"
             ).length;
@@ -95,6 +101,18 @@ export default function StoresDirectoryPage() {
             );
           })}
         </div>
+
+        <Pagination
+          currentPage={page}
+          totalItems={approvedVendors.length}
+          pageSize={STORES_PAGE_SIZE}
+          onPageChange={(next) => {
+            setPage(next);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          itemLabel="stores"
+          className="mt-6"
+        />
       </div>
     </StoreShell>
   );

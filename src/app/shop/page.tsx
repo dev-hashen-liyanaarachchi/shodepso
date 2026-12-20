@@ -1,12 +1,15 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Filter, RotateCcw, Search, SlidersHorizontal, Zap } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
 import { ProductCard } from "@/components/store/ProductCard";
+import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { formatLKR } from "@/lib/utils";
+
+const SHOP_PAGE_SIZE = 9;
 
 function ShopContent() {
   const searchParams = useSearchParams();
@@ -27,6 +30,11 @@ function ShopContent() {
   const [sortBy, setSortBy] = useState<"featured" | "price_asc" | "price_desc" | "rating">(
     "featured"
   );
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, category, vendorId, maxPrice, flashOnly, wishlistOnly, freeShippingOnly, sortBy]);
 
   const approvedVendors = vendors.filter((v) => v.status === "approved");
 
@@ -260,14 +268,28 @@ function ShopContent() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-              {filteredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  showFlashProgress={flashOnly}
-                />
-              ))}
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                {filteredProducts
+                  .slice((page - 1) * SHOP_PAGE_SIZE, page * SHOP_PAGE_SIZE)
+                  .map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      showFlashProgress={flashOnly}
+                    />
+                  ))}
+              </div>
+              <Pagination
+                currentPage={page}
+                totalItems={filteredProducts.length}
+                pageSize={SHOP_PAGE_SIZE}
+                onPageChange={(next) => {
+                  setPage(next);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                itemLabel="products"
+              />
             </div>
           )}
         </div>

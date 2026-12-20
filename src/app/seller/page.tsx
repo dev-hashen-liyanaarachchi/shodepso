@@ -15,7 +15,9 @@ import {
   Loader2,
   Lock,
   Package,
+  Pencil,
   Plus,
+  Search,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -36,8 +38,10 @@ import {
   YAxis,
 } from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
+import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
-import { OrderItemStatus } from "@/types/marketplace";
+import { OrderItemStatus, Product } from "@/types/marketplace";
+import { resolveMediaUrl } from "@/lib/r2";
 import { cn, formatLKR } from "@/lib/utils";
 
 type SellerTab = "overview" | "products" | "orders" | "payouts" | "settings";
@@ -51,6 +55,10 @@ const NEXT_STATUS: Record<OrderItemStatus, OrderItemStatus | null> = {
   cancelled: null,
 };
 
+const PRODUCTS_PER_PAGE = 8;
+const ORDERS_PER_PAGE = 6;
+const PAYOUTS_PER_PAGE = 6;
+
 export default function SellerCenterPage() {
   const {
     authLoading,
@@ -61,6 +69,7 @@ export default function SellerCenterPage() {
     payouts,
     categories,
     addVendorProduct,
+    updateVendorProduct,
     updateProductStockOrPrice,
     deleteProduct,
     updateOrderItemStatus,
@@ -79,6 +88,35 @@ export default function SellerCenterPage() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
 
+  // Search & Pagination State
+  const [productQuery, setProductQuery] = useState("");
+  const [productsPage, setProductsPage] = useState(1);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [payoutsPage, setPayoutsPage] = useState(1);
+
+  // Edit Product Modal State
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [epTitle, setEpTitle] = useState("");
+  const [epCat, setEpCat] = useState("mobiles-tablets");
+  const [epPrice, setEpPrice] = useState("");
+  const [epCompare, setEpCompare] = useState("");
+  const [epStock, setEpStock] = useState("0");
+  const [epShortDesc, setEpShortDesc] = useState("");
+  const [epDesc, setEpDesc] = useState("");
+  const [epVariantName, setEpVariantName] = useState("Color");
+  const [epVariantOpts, setEpVariantOpts] = useState("Standard");
+  const [epWarranty, setEpWarranty] = useState("");
+  const [epFlash, setEpFlash] = useState(false);
+  const [epKeptKeys, setEpKeptKeys] = useState<string[]>([]);
+  const [epRemovedKeys, setEpRemovedKeys] = useState<string[]>([]);
+  const [epNewFiles, setEpNewFiles] = useState<File[]>([]);
+  const [epNewPreviews, setEpNewPreviews] = useState<string[]>([]);
+
+  // Delete Confirmation Modal State
+  const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
   useEffect(() => {
     if (accessibleVendors.length > 0 && !selectedVendorId) {
       setSelectedVendorId(accessibleVendors[0].id);
@@ -90,7 +128,7 @@ export default function SellerCenterPage() {
     accessibleVendors[0] ||
     null;
 
-  // Add Product Form State (with real multi-file R2 Upload!)
+  // Add Product Form State
   const [newTitle, setNewTitle] = useState("");
   const [newCat, setNewCat] = useState("mobiles-tablets");
   const [newPrice, setNewPrice] = useState("");
@@ -141,6 +179,22 @@ export default function SellerCenterPage() {
     [products, vendor?.id]
   );
 
+  const filteredVendorProducts = useMemo(() => {
+    const q = productQuery.trim().toLowerCase();
+    if (!q) return vendorProducts;
+    return vendorProducts.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.categorySlug.toLowerCase().includes(q)
+    );
+  }, [vendorProducts, productQuery]);
+
+  const paginatedProducts = useMemo(() => {
+    const start = (productsPage - 1) * PRODUCTS_PER_PAGE;
+    return filteredVendorProducts.slice(start, start + PRODUCTS_PER_PAGE);
+  }, [filteredVendorProducts, productsPage]);
+
   const vendorOrderItems = useMemo(() => {
     return orders.flatMap((order) =>
       order.items
@@ -149,10 +203,20 @@ export default function SellerCenterPage() {
     );
   }, [orders, vendor?.id]);
 
+  const paginatedOrders = useMemo(() => {
+    const start = (ordersPage - 1) * ORDERS_PER_PAGE;
+    return vendorOrderItems.slice(start, start + ORDERS_PER_PAGE);
+  }, [vendorOrderItems, ordersPage]);
+
   const vendorPayouts = useMemo(
     () => payouts.filter((p) => p.vendorId === vendor?.id),
     [payouts, vendor?.id]
   );
+
+  const paginatedPayouts = useMemo(() => {
+    const start = (payoutsPage - 1) * PAYOUTS_PER_PAGE;
+    return vendorPayouts.slice(start, start + PAYOUTS_PER_PAGE);
+  }, [vendorPayouts, payoutsPage]);
 
   const totalOrderEarnings = vendorOrderItems.reduce(
     (s, x) => s + x.item.vendorEarning,
@@ -166,7 +230,6 @@ export default function SellerCenterPage() {
     (x) => x.item.status !== "delivered" && x.item.status !== "cancelled"
   ).length;
 
-  // Dynamic chart from live orders
   const liveSalesChart = useMemo(() => {
     const map = new Map<string, number>();
     vendorOrderItems.forEach(({ order, item }) => {
@@ -179,11 +242,79 @@ export default function SellerCenterPage() {
     return Array.from(map.entries()).map(([day, sales]) => ({ day, sales }));
   }, [vendorOrderItems]);
 
+  const openEditModal = (product: Product) => {
+    setEditingProduct(product);
+    setEpTitle(product.title);
+    setEpCat(product.categorySlug);
+    setEpPrice(String(product.price));
+    setEpCompare(product.compareAtPrice ? String(product.compareAtPrice) : "");
+    setEpStock(String(product.stock));
+    setEpShortDesc(product.shortDescription);
+    setEpDesc(product.description);
+    setEpVariantName(product.variants[0]?.name || "Color");
+    setEpVariantOpts(product.variants[0]?.options?.join(", ") || "Standard");
+    setEpWarranty(product.warranty || "1 Year Seller Warranty");
+    setEpFlash(Boolean(product.isFlashDeal));
+    setEpKeptKeys(product.imageKeys || []);
+    setEpRemovedKeys([]);
+    setEpNewFiles([]);
+    setEpNewPreviews([]);
+  };
+
+  const handleEditFilesSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    setEpNewFiles((prev) => [...prev, ...files]);
+    setEpNewPreviews((prev) => [
+      ...prev,
+      ...files.map((f) => URL.createObjectURL(f)),
+    ]);
+  };
+
+  const handleRemoveExistingImage = (key: string) => {
+    setEpKeptKeys((prev) => prev.filter((k) => k !== key));
+    setEpRemovedKeys((prev) => [...prev, key]);
+  };
+
+  const handleSaveEditProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct || editSaving) return;
+    setEditSaving(true);
+    const ok = await updateVendorProduct({
+      productId: editingProduct.id,
+      categorySlug: epCat,
+      title: epTitle,
+      shortDescription: epShortDesc,
+      description: epDesc,
+      price: Number(epPrice) || editingProduct.price,
+      compareAtPrice:
+        Number(epCompare) > Number(epPrice) ? Number(epCompare) : undefined,
+      stock: Math.max(0, Number(epStock) || 0),
+      keptImageKeys: epKeptKeys,
+      removedImageKeys: epRemovedKeys,
+      newImageFiles: epNewFiles,
+      warranty: epWarranty,
+      isFlashDeal: epFlash,
+      variantName: epVariantName,
+      variantOptions: epVariantOpts,
+    });
+    setEditSaving(false);
+    if (ok) {
+      setEditingProduct(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingProduct || deleteBusy) return;
+    setDeleteBusy(true);
+    await deleteProduct(deletingProduct.id);
+    setDeleteBusy(false);
+    setDeletingProduct(null);
+  };
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     setImageFiles(files);
-    const urls = files.map((f) => URL.createObjectURL(f));
-    setImagePreviews(urls);
+    setImagePreviews(files.map((f) => URL.createObjectURL(f)));
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {
@@ -217,6 +348,7 @@ export default function SellerCenterPage() {
       setImagePreviews([]);
       setAddModalOpen(false);
       setActiveTab("products");
+      setProductsPage(1);
     }
   };
 
@@ -336,8 +468,9 @@ export default function SellerCenterPage() {
             {vendor.storeName} — {vendor.status.toUpperCase()}
           </h1>
           <p className="text-xs text-slate-600">
-            Your seller application is currently waiting for Super Admin approval.
-            Once approved, you can publish products and manage orders here.
+            Your seller application is currently waiting for Super Admin
+            approval. Once approved, you can publish products and manage orders
+            here.
           </p>
           <Link
             href="/"
@@ -389,7 +522,12 @@ export default function SellerCenterPage() {
             {accessibleVendors.length > 1 ? (
               <select
                 value={vendor.id}
-                onChange={(e) => setSelectedVendorId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedVendorId(e.target.value);
+                  setProductsPage(1);
+                  setOrdersPage(1);
+                  setPayoutsPage(1);
+                }}
                 className="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#38BDF8]"
               >
                 {accessibleVendors.map((v) => (
@@ -596,113 +734,157 @@ export default function SellerCenterPage() {
           </div>
         )}
 
-        {/* PRODUCTS */}
+        {/* PRODUCTS WITH SEARCH, EDIT, R2-SYNCED DELETE & PAGINATION */}
         {activeTab === "products" && (
-          <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="text-base font-extrabold text-[#091322]">
-                My Product Catalog ({vendorProducts.length})
-              </h2>
+          <div className="space-y-4">
+            <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h2 className="text-base font-extrabold text-[#091322]">
+                  My Product Catalog ({filteredVendorProducts.length})
+                </h2>
+
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-[#22A8E3] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={productQuery}
+                    onChange={(e) => {
+                      setProductQuery(e.target.value);
+                      setProductsPage(1);
+                    }}
+                    placeholder="Search title, SKU, category..."
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] pl-8 pr-3 py-2 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                  />
+                </div>
+              </div>
+
+              {filteredVendorProducts.length === 0 ? (
+                <div className="p-12 text-center space-y-3">
+                  <p className="text-sm font-bold text-[#091322]">
+                    {vendorProducts.length === 0
+                      ? "No products yet"
+                      : "No products match your search"}
+                  </p>
+                  {vendorProducts.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAddModalOpen(true)}
+                      className="px-5 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Publish Your First Product
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F7FBFE] text-slate-500 uppercase text-[10px] font-extrabold border-b border-slate-100">
+                      <tr>
+                        <th className="px-6 py-3.5">Product</th>
+                        <th className="px-4 py-3.5">Price</th>
+                        <th className="px-4 py-3.5">Stock</th>
+                        <th className="px-4 py-3.5">Status</th>
+                        <th className="px-6 py-3.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {paginatedProducts.map((p) => (
+                        <tr key={p.id} className="hover:bg-[#F9FCFE]">
+                          <td className="px-6 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={p.images[0]}
+                                alt={p.title}
+                                className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#F4FAFE] border border-slate-100"
+                              />
+                              <div>
+                                <p className="font-bold text-[#091322] line-clamp-1 max-w-xs">
+                                  {p.title}
+                                </p>
+                                <p className="text-[10px] text-slate-400">
+                                  ID: {p.id.slice(0, 8)} • {p.sku}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 font-extrabold text-[#091322] tabular-nums">
+                            {formatLKR(p.price)}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold tabular-nums">
+                                {p.stock}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateProductStockOrPrice(
+                                    p.id,
+                                    p.price,
+                                    p.stock + 5
+                                  )
+                                }
+                                className="px-2 py-0.5 rounded-md bg-[#EFF8FD] hover:bg-[#22A8E3] text-[#0E89C2] hover:text-white text-[10px] font-bold cursor-pointer"
+                              >
+                                +5
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={cn(
+                                "px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase",
+                                p.status === "active"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : p.status === "pending"
+                                  ? "bg-amber-50 text-amber-700"
+                                  : "bg-rose-50 text-rose-700"
+                              )}
+                            >
+                              {p.status}
+                            </span>
+                          </td>
+                          <td className="px-6 py-3.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(p)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#EFF8FD] hover:bg-[#22A8E3] text-[#0E89C2] hover:text-white text-[11px] font-bold transition-colors cursor-pointer"
+                                title="Edit product"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingProduct(p)}
+                                className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                aria-label="Delete product"
+                                title="Delete from Supabase & R2"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
-            {vendorProducts.length === 0 ? (
-              <div className="p-12 text-center space-y-3">
-                <p className="text-sm font-bold text-[#091322]">
-                  No products yet
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setAddModalOpen(true)}
-                  className="px-5 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
-                >
-                  Publish Your First Product
-                </button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#F7FBFE] text-slate-500 uppercase text-[10px] font-extrabold border-b border-slate-100">
-                    <tr>
-                      <th className="px-6 py-3.5">Product</th>
-                      <th className="px-4 py-3.5">Price</th>
-                      <th className="px-4 py-3.5">Stock</th>
-                      <th className="px-4 py-3.5">Status</th>
-                      <th className="px-6 py-3.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {vendorProducts.map((p) => (
-                      <tr key={p.id} className="hover:bg-[#F9FCFE]">
-                        <td className="px-6 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={p.images[0]}
-                              alt={p.title}
-                              className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#F4FAFE]"
-                            />
-                            <div>
-                              <p className="font-bold text-[#091322] line-clamp-1 max-w-xs">
-                                {p.title}
-                              </p>
-                              <p className="text-[10px] text-slate-400">
-                                ID: {p.id.slice(0, 8)} • {p.sku}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 font-extrabold text-[#091322] tabular-nums">
-                          {formatLKR(p.price)}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold tabular-nums">
-                              {p.stock}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateProductStockOrPrice(p.id, p.price, p.stock + 5)
-                              }
-                              className="px-2 py-0.5 rounded-md bg-[#EFF8FD] hover:bg-[#22A8E3] text-[#0E89C2] hover:text-white text-[10px] font-bold cursor-pointer"
-                            >
-                              +5
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span
-                            className={cn(
-                              "px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase",
-                              p.status === "active"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : p.status === "pending"
-                                ? "bg-amber-50 text-amber-700"
-                                : "bg-rose-50 text-rose-700"
-                            )}
-                          >
-                            {p.status}
-                          </span>
-                        </td>
-                        <td className="px-6 py-3.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => deleteProduct(p.id)}
-                            className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            aria-label="Delete product"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <Pagination
+              currentPage={productsPage}
+              totalItems={filteredVendorProducts.length}
+              pageSize={PRODUCTS_PER_PAGE}
+              onPageChange={setProductsPage}
+              itemLabel="products"
+            />
           </div>
         )}
 
-        {/* ORDERS */}
+        {/* ORDERS WITH PAGINATION */}
         {activeTab === "orders" && (
           <div className="space-y-4">
             <h2 className="text-base font-extrabold text-[#091322]">
@@ -713,67 +895,77 @@ export default function SellerCenterPage() {
                 No customer orders for this store yet.
               </div>
             ) : (
-              vendorOrderItems.map(({ order, item }) => {
-                const next = NEXT_STATUS[item.status];
-                return (
-                  <div
-                    key={item.id}
-                    className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
-                  >
-                    <div className="flex items-center gap-4">
-                      <img
-                        src={item.productImage}
-                        alt={item.productTitle}
-                        className="w-16 h-16 rounded-2xl object-cover shrink-0"
-                      />
-                      <div>
-                        <span className="text-xs font-extrabold text-[#0E89C2]">
-                          {order.orderNumber} • {order.customerName} (
-                          {order.shippingAddress.district})
+              <>
+                {paginatedOrders.map(({ order, item }) => {
+                  const next = NEXT_STATUS[item.status];
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+                    >
+                      <div className="flex items-center gap-4">
+                        <img
+                          src={item.productImage}
+                          alt={item.productTitle}
+                          className="w-16 h-16 rounded-2xl object-cover shrink-0"
+                        />
+                        <div>
+                          <span className="text-xs font-extrabold text-[#0E89C2]">
+                            {order.orderNumber} • {order.customerName} (
+                            {order.shippingAddress.district})
+                          </span>
+                          <p className="text-sm font-extrabold text-[#091322] mt-0.5">
+                            {item.productTitle}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {item.variantLabel} × {item.quantity} • Earning:{" "}
+                            <strong className="text-[#091322]">
+                              {formatLKR(item.vendorEarning)}
+                            </strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <span className="px-3 py-1.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-xs font-extrabold uppercase">
+                          {item.status}
                         </span>
-                        <p className="text-sm font-extrabold text-[#091322] mt-0.5">
-                          {item.productTitle}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {item.variantLabel} × {item.quantity} • Earning:{" "}
-                          <strong className="text-[#091322]">
-                            {formatLKR(item.vendorEarning)}
-                          </strong>
-                        </p>
+                        {next ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateOrderItemStatus(order.id, item.id, next)
+                            }
+                            className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold transition-colors cursor-pointer capitalize"
+                          >
+                            Mark as {next}
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                            <CheckCircle2 className="w-4 h-4" /> Completed
+                          </span>
+                        )}
                       </div>
                     </div>
+                  );
+                })}
 
-                    <div className="flex items-center gap-3">
-                      <span className="px-3 py-1.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-xs font-extrabold uppercase">
-                        {item.status}
-                      </span>
-                      {next ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateOrderItemStatus(order.id, item.id, next)
-                          }
-                          className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold transition-colors cursor-pointer capitalize"
-                        >
-                          Mark as {next}
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
-                          <CheckCircle2 className="w-4 h-4" /> Completed
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
+                <Pagination
+                  currentPage={ordersPage}
+                  totalItems={vendorOrderItems.length}
+                  pageSize={ORDERS_PER_PAGE}
+                  onPageChange={setOrdersPage}
+                  itemLabel="orders"
+                />
+              </>
             )}
           </div>
         )}
 
-        {/* PAYOUTS */}
+        {/* PAYOUTS WITH PAGINATION */}
         {activeTab === "payouts" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-4">
+            <div className="lg:col-span-5 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-4 h-fit">
               <h2 className="text-base font-extrabold text-[#091322]">
                 Request Bank Payout
               </h2>
@@ -839,36 +1031,46 @@ export default function SellerCenterPage() {
               </form>
             </div>
 
-            <div className="lg:col-span-7 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm">
-              <h2 className="text-base font-extrabold text-[#091322] mb-4">
-                Payout History ({vendorPayouts.length})
-              </h2>
-              <div className="space-y-3">
-                {vendorPayouts.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    No payouts requested yet.
-                  </p>
-                ) : (
-                  vendorPayouts.map((pay) => (
-                    <div
-                      key={pay.id}
-                      className="p-4 rounded-2xl border border-slate-100 bg-[#F9FCFE] flex items-center justify-between"
-                    >
-                      <div>
-                        <p className="text-sm font-extrabold text-[#091322] tabular-nums">
-                          {formatLKR(pay.amount)}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {pay.bankName} • {pay.accountNumber}
-                        </p>
+            <div className="lg:col-span-7 space-y-4">
+              <div className="rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm">
+                <h2 className="text-base font-extrabold text-[#091322] mb-4">
+                  Payout History ({vendorPayouts.length})
+                </h2>
+                <div className="space-y-3">
+                  {vendorPayouts.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      No payouts requested yet.
+                    </p>
+                  ) : (
+                    paginatedPayouts.map((pay) => (
+                      <div
+                        key={pay.id}
+                        className="p-4 rounded-2xl border border-slate-100 bg-[#F9FCFE] flex items-center justify-between"
+                      >
+                        <div>
+                          <p className="text-sm font-extrabold text-[#091322] tabular-nums">
+                            {formatLKR(pay.amount)}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {pay.bankName} • {pay.accountNumber}
+                          </p>
+                        </div>
+                        <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
+                          {pay.status}
+                        </span>
                       </div>
-                      <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
-                        {pay.status}
-                      </span>
-                    </div>
-                  ))
-                )}
+                    ))
+                  )}
+                </div>
               </div>
+
+              <Pagination
+                currentPage={payoutsPage}
+                totalItems={vendorPayouts.length}
+                pageSize={PAYOUTS_PER_PAGE}
+                onPageChange={setPayoutsPage}
+                itemLabel="payouts"
+              />
             </div>
           </div>
         )}
@@ -962,7 +1164,319 @@ export default function SellerCenterPage() {
         )}
       </main>
 
-      {/* ADD NEW PRODUCT MODAL (Real Multi-Image Cloudflare R2 Upload) */}
+      {/* EDIT PRODUCT MODAL (Supabase + Cloudflare R2 Image Management) */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+            onClick={() => !editSaving && setEditingProduct(null)}
+          />
+          <div className="relative z-10 w-full max-w-xl max-h-[90vh] overflow-y-auto bg-white rounded-3xl shadow-2xl border border-[#22A8E3]/30 p-6">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-lg font-extrabold text-[#091322]">
+                  Edit Product
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  ID: {editingProduct.id.slice(0, 8)} • Updates Supabase &amp;
+                  Cloudflare R2
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !editSaving && setEditingProduct(null)}
+                className="p-2 rounded-xl bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditProduct} className="space-y-4 mt-4">
+              {/* Existing R2 Images + Remove */}
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                  Current R2 Images ({epKeptKeys.length})
+                </label>
+                {epKeptKeys.length > 0 && (
+                  <div className="flex flex-wrap gap-2.5 mb-2.5">
+                    {epKeptKeys.map((key) => (
+                      <div
+                        key={key}
+                        className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 group"
+                      >
+                        <img
+                          src={resolveMediaUrl(key)}
+                          alt=""
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveExistingImage(key)}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center opacity-90 hover:opacity-100 cursor-pointer"
+                          title="Remove from R2 on save"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <label className="flex items-center justify-center gap-2 border-2 border-dashed border-[#22A8E3]/40 rounded-xl p-3 bg-[#F7FBFE] hover:bg-[#EFF8FD] cursor-pointer text-xs font-bold text-[#091322]">
+                  <ImagePlus className="w-4 h-4 text-[#22A8E3]" />
+                  <span>
+                    {epNewFiles.length > 0
+                      ? `+ ${epNewFiles.length} new image(s) queued for R2`
+                      : "Add More Product Photos (R2 Upload)"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={handleEditFilesSelect}
+                  />
+                </label>
+
+                {epNewPreviews.length > 0 && (
+                  <div className="flex gap-2 mt-2 overflow-x-auto">
+                    {epNewPreviews.map((src, i) => (
+                      <img
+                        key={i}
+                        src={src}
+                        alt=""
+                        className="w-14 h-14 rounded-xl object-cover border-2 border-[#22A8E3]"
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Product Title
+                </label>
+                <input
+                  required
+                  value={epTitle}
+                  onChange={(e) => setEpTitle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={epCat}
+                    onChange={(e) => setEpCat(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.slug}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Stock
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min={0}
+                    value={epStock}
+                    onChange={(e) => setEpStock(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Selling Price (LKR)
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    value={epPrice}
+                    onChange={(e) => setEpPrice(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Compare Price (Optional)
+                  </label>
+                  <input
+                    type="number"
+                    value={epCompare}
+                    onChange={(e) => setEpCompare(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Variant Label
+                  </label>
+                  <input
+                    value={epVariantName}
+                    onChange={(e) => setEpVariantName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Options (comma-separated)
+                  </label>
+                  <input
+                    value={epVariantOpts}
+                    onChange={(e) => setEpVariantOpts(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Warranty
+                </label>
+                <input
+                  value={epWarranty}
+                  onChange={(e) => setEpWarranty(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Short Highlight
+                </label>
+                <input
+                  required
+                  value={epShortDesc}
+                  onChange={(e) => setEpShortDesc(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Full Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={epDesc}
+                  onChange={(e) => setEpDesc(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-bold text-[#091322] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={epFlash}
+                  onChange={(e) => setEpFlash(e.target.checked)}
+                  className="accent-[#22A8E3] w-4 h-4"
+                />
+                Feature in Live Flash Drops
+              </label>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="flex-1 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {editSaving ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Saving Changes...
+                    </>
+                  ) : (
+                    "Save Product Updates"
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={editSaving}
+                  onClick={() => setEditingProduct(null)}
+                  className="px-5 py-3 rounded-2xl bg-slate-100 text-[#091322] text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRMATION MODAL (Supabase + Cloudflare R2 Cascade) */}
+      {deletingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+            onClick={() => !deleteBusy && setDeletingProduct(null)}
+          />
+          <div className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-rose-200 p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-[#091322]">
+                  Delete Product Permanently?
+                </h3>
+                <p className="text-xs text-slate-500 line-clamp-1">
+                  {deletingProduct.title}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              This will permanently remove the product record from{" "}
+              <strong>Supabase</strong> and delete all{" "}
+              <strong>{deletingProduct.imageKeys.length || 1} image(s)</strong>{" "}
+              stored under <code>products/{deletingProduct.id.slice(0, 8)}…</code>{" "}
+              in <strong>Cloudflare R2</strong>.
+            </p>
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={handleConfirmDelete}
+                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {deleteBusy ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Deleting DB &amp; R2...
+                  </>
+                ) : (
+                  "Yes, Delete Permanently"
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeletingProduct(null)}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 text-[#091322] text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD NEW PRODUCT MODAL */}
       {addModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
