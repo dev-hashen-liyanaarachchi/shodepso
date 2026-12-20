@@ -14,7 +14,7 @@ import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { useMarketplace } from "@/context/MarketplaceContext";
 
 export function StoreFooter() {
-  const { settings } = useMarketplace();
+  const { settings, currentUser } = useMarketplace();
 
   const trustPillars = [
     {
@@ -137,14 +137,16 @@ export function StoreFooter() {
                     Vendor Seller Center <ArrowUpRight className="w-3 h-3" />
                   </Link>
                 </li>
-                <li>
-                  <Link
-                    href="/admin"
-                    className="inline-flex items-center gap-1 hover:text-[#38BDF8] transition-colors"
-                  >
-                    Super Admin Console <ArrowUpRight className="w-3 h-3" />
-                  </Link>
-                </li>
+                {currentUser?.role === "admin" && (
+                  <li>
+                    <Link
+                      href="/admin"
+                      className="inline-flex items-center gap-1 hover:text-[#38BDF8] transition-colors"
+                    >
+                      Super Admin Console <ArrowUpRight className="w-3 h-3" />
+                    </Link>
+                  </li>
+                )}
                 <li>
                   <Link href="/auth" className="hover:text-[#38BDF8] transition-colors">
                     Sign In / Register

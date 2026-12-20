@@ -7,7 +7,6 @@ import {
   BadgeCheck,
   BarChart3,
   CheckCircle2,
-  Copy,
   Database,
   DollarSign,
   ExternalLink,
@@ -63,7 +62,6 @@ export default function AdminPanelPage() {
     categories,
     getVendorById,
     refreshData,
-    notify,
     updateVendorStatus,
     updateVendorCommission,
     moderateProduct,
@@ -192,59 +190,32 @@ export default function AdminPanelPage() {
   }
 
   if (currentUser.role !== "admin") {
-    const promoteSql = `update public.profiles set role = 'admin' where email = '${currentUser.email}';`;
     return (
       <div className="min-h-screen bg-[#F4FAFE] flex items-center justify-center p-4">
-        <div className="max-w-lg w-full rounded-[32px] bg-white border border-[#22A8E3]/25 p-8 shadow-xl space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#091322] text-[#38BDF8] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-lg font-extrabold text-[#091322]">
-                Admin Role Required
-              </h1>
-              <p className="text-xs text-slate-500">
-                Signed in as <strong>{currentUser.email}</strong> (role:{" "}
-                <span className="uppercase font-bold">{currentUser.role}</span>)
-              </p>
-            </div>
+        <div className="max-w-md w-full rounded-[32px] bg-white border border-[#22A8E3]/25 p-8 text-center shadow-xl space-y-4">
+          <ShodepsoLogo size="md" className="mx-auto" />
+          <div className="w-12 h-12 rounded-2xl bg-[#091322] text-[#38BDF8] flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
           </div>
-
-          <p className="text-xs text-slate-600 leading-relaxed">
-            To grant Super Admin access to your own account, run this 1-line SQL
-            query inside <strong>Supabase Dashboard → SQL Editor</strong>, then
-            refresh this page:
+          <h1 className="text-xl font-extrabold text-[#091322]">
+            Access Restricted
+          </h1>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            This portal is restricted to authorized SHODEPSO administrators only.
+            If you have an administrator account, please sign in with those credentials.
           </p>
-
-          <div className="rounded-2xl bg-[#091322] text-[#38BDF8] p-4 text-xs font-mono flex items-center justify-between gap-2 overflow-x-auto">
-            <code className="break-all">{promoteSql}</code>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard.writeText(promoteSql);
-                notify("SQL copied! Paste & run in Supabase SQL Editor.", "info");
-              }}
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white shrink-0 cursor-pointer"
-              aria-label="Copy SQL"
-            >
-              <Copy className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="px-5 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
-            >
-              I Ran It — Refresh
-            </button>
+          <div className="flex justify-center gap-2.5 pt-2">
             <Link
               href="/"
-              className="px-5 py-2.5 rounded-xl bg-slate-100 text-[#091322] text-xs font-bold"
+              className="px-6 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold"
             >
               Back to Storefront
+            </Link>
+            <Link
+              href="/auth"
+              className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#091322] text-xs font-bold"
+            >
+              Switch Account
             </Link>
           </div>
         </div>

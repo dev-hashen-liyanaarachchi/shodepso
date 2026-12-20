@@ -77,12 +77,14 @@ export function StoreHeader() {
             >
               <Store className="w-3 h-3" /> Seller Center
             </Link>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1 text-sky-200 hover:text-white font-bold transition-colors"
-            >
-              <ShieldCheck className="w-3 h-3" /> Admin
-            </Link>
+            {currentUser?.role === "admin" && (
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-1 text-sky-200 hover:text-white font-bold transition-colors"
+              >
+                <ShieldCheck className="w-3 h-3" /> Admin
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -366,7 +368,7 @@ export function StoreHeader() {
               </Link>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+          <div className={cn("grid gap-2 pt-2 border-t border-slate-100", currentUser?.role === "admin" ? "grid-cols-2" : "grid-cols-1")}>
             <Link
               href="/seller"
               onClick={() => setMobileMenuOpen(false)}
@@ -374,13 +376,15 @@ export function StoreHeader() {
             >
               <Store className="w-3.5 h-3.5 text-[#38BDF8]" /> Seller Center
             </Link>
-            <Link
-              href="/admin"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center justify-center gap-1.5 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-bold"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" /> Admin Panel
-            </Link>
+            {currentUser?.role === "admin" && (
+              <Link
+                href="/admin"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center justify-center gap-1.5 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-bold"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" /> Admin Panel
+              </Link>
+            )}
           </div>
         </div>
       )}
