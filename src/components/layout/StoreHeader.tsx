@@ -2,19 +2,20 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronDown,
   Compass,
   Heart,
   LayoutGrid,
+  LogIn,
+  LogOut,
   Menu,
   Package,
   Search,
   ShieldCheck,
   ShoppingCart,
   Store,
-  User,
   X,
   Zap,
 } from "lucide-react";
@@ -24,6 +25,7 @@ import { cn, formatLKR } from "@/lib/utils";
 
 export function StoreHeader() {
   const pathname = usePathname();
+  const router = useRouter();
   const {
     settings,
     categories,
@@ -33,8 +35,7 @@ export function StoreHeader() {
     setCartOpen,
     setSearchOpen,
     currentUser,
-    switchDemoRole,
-    isSupabaseLive,
+    signOut,
   } = useMarketplace();
 
   const [catMenuOpen, setCatMenuOpen] = useState(false);
@@ -49,9 +50,15 @@ export function StoreHeader() {
     { href: "/orders", label: "Track" },
   ];
 
+  const handleSignOut = async () => {
+    setAccountMenuOpen(false);
+    await signOut();
+    router.push("/");
+  };
+
   return (
     <header className="sticky top-0 z-40 w-full">
-      {/* Ultra-Slim Micro Utility Strip (28px height) */}
+      {/* Ultra-Slim Micro Utility Strip */}
       <div className="bg-[#091322] text-white/90 text-[11px]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-7 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 truncate">
@@ -158,7 +165,7 @@ export function StoreHeader() {
             </div>
           </div>
 
-          {/* Center: Sleek Navigation Pills (Desktop) */}
+          {/* Center: Sleek Navigation Pills */}
           <nav className="hidden xl:flex items-center gap-1 bg-[#F2F9FD] p-1 rounded-xl border border-[#22A8E3]/10">
             {navLinks.map((link) => {
               const isActive = pathname === link.href;
@@ -174,14 +181,16 @@ export function StoreHeader() {
                       : "text-slate-600 hover:text-[#091322] hover:bg-white/80"
                   )}
                 >
-                  {Icon && <Icon className="w-3 h-3 text-[#22A8E3] fill-current" />}
+                  {Icon && (
+                    <Icon className="w-3 h-3 text-[#22A8E3] fill-current" />
+                  )}
                   {link.label}
                 </Link>
               );
             })}
           </nav>
 
-          {/* Right Cluster: Smart Command Search + Account + Wishlist + Cart Capsule */}
+          {/* Right Cluster */}
           <div className="flex items-center gap-2">
             {/* Compact Command-K Pill */}
             <button
@@ -190,7 +199,7 @@ export function StoreHeader() {
               className="hidden sm:flex items-center gap-2.5 bg-[#F2F9FD] hover:bg-[#E6F5FC] border border-[#22A8E3]/25 hover:border-[#22A8E3] rounded-xl px-3 py-1.5 text-xs text-slate-500 transition-all cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 text-[#22A8E3]" />
-              <span className="hidden md:inline max-w-[140px] lg:max-w-[180px] truncate">
+              <span className="hidden md:inline max-w-[140px] lg:max-w-[170px] truncate">
                 Search anything...
               </span>
               <kbd className="px-1.5 py-0.5 text-[10px] font-bold text-[#091322] bg-white rounded-md border border-slate-200">
@@ -221,105 +230,90 @@ export function StoreHeader() {
               )}
             </Link>
 
-            {/* Account & Role Switcher */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setAccountMenuOpen((v) => !v)}
-                className="flex items-center gap-1.5 p-1 pr-2 rounded-xl hover:bg-[#EFF8FD] transition-colors cursor-pointer"
+            {/* Real Auth Account Button / Dropdown */}
+            {!currentUser ? (
+              <Link
+                href="/auth"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF8FD] hover:bg-[#DFF2FC] text-[#091322] text-xs font-extrabold transition-colors"
               >
-                <div className="w-7 h-7 rounded-lg bg-[#091322] text-[#38BDF8] flex items-center justify-center text-[11px] font-extrabold">
-                  {currentUser.name.slice(0, 2).toUpperCase()}
-                </div>
-                <ChevronDown className="w-3 h-3 text-slate-500 hidden sm:block" />
-              </button>
-
-              {accountMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-30"
-                    onClick={() => setAccountMenuOpen(false)}
-                  />
-                  <div className="absolute right-0 mt-2.5 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200/80 p-2 z-40">
-                    <div className="px-3 py-2 border-b border-slate-100">
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs font-extrabold text-[#091322]">
-                          {currentUser.name}
-                        </p>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2]">
-                          {isSupabaseLive ? "Supabase" : "Demo"}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {currentUser.email}
-                      </p>
-                    </div>
-
-                    <div className="py-1.5 border-b border-slate-100">
-                      <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Instant Role Switch
-                      </p>
-                      {(["customer", "vendor", "admin"] as const).map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => {
-                            switchDemoRole(r);
-                            setAccountMenuOpen(false);
-                          }}
-                          className={cn(
-                            "w-full flex items-center justify-between px-3 py-1.5 text-xs font-bold rounded-xl capitalize cursor-pointer",
-                            currentUser.role === r
-                              ? "bg-[#EFF8FD] text-[#0E89C2]"
-                              : "text-slate-700 hover:bg-slate-50"
-                          )}
-                        >
-                          <span>{r} Mode</span>
-                          {currentUser.role === r && (
-                            <span className="w-2 h-2 rounded-full bg-[#22A8E3]" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="pt-1 space-y-0.5">
-                      <Link
-                        href="/orders"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
-                      >
-                        <Package className="w-3.5 h-3.5 text-[#22A8E3]" />
-                        My Orders &amp; Tracking
-                      </Link>
-                      <Link
-                        href="/seller"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
-                      >
-                        <Store className="w-3.5 h-3.5 text-[#22A8E3]" />
-                        Vendor Seller Center
-                      </Link>
-                      <Link
-                        href="/admin"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
-                        Super Admin Console
-                      </Link>
-                      <Link
-                        href="/auth"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-[#0E89C2] hover:bg-[#EFF8FD] rounded-xl"
-                      >
-                        <User className="w-3.5 h-3.5" />
-                        Sign In / Open Store
-                      </Link>
-                    </div>
+                <LogIn className="w-3.5 h-3.5 text-[#22A8E3]" />
+                <span className="hidden sm:inline">Sign In</span>
+              </Link>
+            ) : (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen((v) => !v)}
+                  className="flex items-center gap-1.5 p-1 pr-2 rounded-xl hover:bg-[#EFF8FD] transition-colors cursor-pointer"
+                >
+                  <div className="w-7 h-7 rounded-lg bg-[#091322] text-[#38BDF8] flex items-center justify-center text-[11px] font-extrabold">
+                    {currentUser.name.slice(0, 2).toUpperCase()}
                   </div>
-                </>
-              )}
-            </div>
+                  <ChevronDown className="w-3 h-3 text-slate-500 hidden sm:block" />
+                </button>
+
+                {accountMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setAccountMenuOpen(false)}
+                    />
+                    <div className="absolute right-0 mt-2.5 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200/80 p-2 z-40">
+                      <div className="px-3 py-2 border-b border-slate-100">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-extrabold text-[#091322] truncate">
+                            {currentUser.name}
+                          </p>
+                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] shrink-0">
+                            {currentUser.role}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {currentUser.email}
+                        </p>
+                      </div>
+
+                      <div className="pt-1.5 space-y-0.5">
+                        <Link
+                          href="/orders"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                        >
+                          <Package className="w-3.5 h-3.5 text-[#22A8E3]" />
+                          My Orders &amp; Tracking
+                        </Link>
+                        <Link
+                          href="/seller"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                        >
+                          <Store className="w-3.5 h-3.5 text-[#22A8E3]" />
+                          Vendor Seller Center
+                        </Link>
+                        {currentUser.role === "admin" && (
+                          <Link
+                            href="/admin"
+                            onClick={() => setAccountMenuOpen(false)}
+                            className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                            Super Admin Console
+                          </Link>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleSignOut}
+                          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          Sign Out
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
 
             {/* Sleek Cart Pill */}
             <button
@@ -347,13 +341,17 @@ export function StoreHeader() {
               className="xl:hidden p-2 rounded-xl bg-[#EFF8FD] text-[#091322]"
               aria-label="Menu"
             >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {mobileMenuOpen ? (
+                <X className="w-4 h-4" />
+              ) : (
+                <Menu className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Mobile / Tablet Compact Drawer */}
+      {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="xl:hidden mx-3 sm:mx-5 mt-1.5 bg-white rounded-2xl border border-[#22A8E3]/25 p-3.5 shadow-2xl space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">

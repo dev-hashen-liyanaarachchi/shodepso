@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
+  Loader2,
   Lock,
   Package,
   ShieldCheck,
@@ -31,34 +32,48 @@ export default function CheckoutPage() {
     placeOrder,
   } = useMarketplace();
 
-  const [customerName, setCustomerName] = useState(currentUser.name);
-  const [customerEmail, setCustomerEmail] = useState(currentUser.email);
-  const [customerPhone, setCustomerPhone] = useState(currentUser.phone);
-  const [street, setStreet] = useState("42/B Havelock Road");
-  const [city, setCity] = useState("Colombo 05");
+  const [customerName, setCustomerName] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("+94 77 ");
+  const [street, setStreet] = useState("");
+  const [city, setCity] = useState("");
   const [district, setDistrict] = useState<string>("Colombo");
-  const [postalCode, setPostalCode] = useState("00500");
+  const [postalCode, setPostalCode] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
-  const [bankSlipName, setBankSlipName] = useState("");
+  const [bankSlipFile, setBankSlipFile] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
+  useEffect(() => {
+    if (currentUser) {
+      setCustomerName((prev) => prev || currentUser.name);
+      setCustomerEmail((prev) => prev || currentUser.email);
+      if (currentUser.phone) setCustomerPhone(currentUser.phone);
+      if (currentUser.city) setCity((prev) => prev || currentUser.city || "");
+    }
+  }, [currentUser]);
+
   const districtInfo =
-    SRI_LANKA_DISTRICTS.find((d) => d.name === district) || SRI_LANKA_DISTRICTS[0];
+    SRI_LANKA_DISTRICTS.find((d) => d.name === district) ||
+    SRI_LANKA_DISTRICTS[0];
   const qualifiesFree = cartSubtotal >= settings.freeShippingThreshold;
   const shippingFee = cart.length === 0 || qualifiesFree ? 0 : districtInfo.fee;
   const grandTotal = cartSubtotal + shippingFee;
 
-  // Group cart items by seller
-  const groupedByVendor = cart.reduce<Record<string, typeof cart>>((acc, item) => {
-    if (!acc[item.vendorId]) acc[item.vendorId] = [];
-    acc[item.vendorId].push(item);
-    return acc;
-  }, {});
+  const groupedByVendor = cart.reduce<Record<string, typeof cart>>(
+    (acc, item) => {
+      if (!acc[item.vendorId]) acc[item.vendorId] = [];
+      acc[item.vendorId].push(item);
+      return acc;
+    },
+    {}
+  );
 
-  const handlePlaceOrder = (e: React.FormEvent) => {
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cart.length === 0) return;
-    const order = placeOrder({
+    if (cart.length === 0 || submitting) return;
+    setSubmitting(true);
+    const order = await placeOrder({
       customerName,
       customerEmail,
       customerPhone,
@@ -67,10 +82,13 @@ export default function CheckoutPage() {
       district,
       postalCode,
       paymentMethod,
-      bankSlipName: paymentMethod === "bank_transfer" ? bankSlipName || "transfer-slip.jpg" : undefined,
+      bankSlipFile: paymentMethod === "bank_transfer" ? bankSlipFile : null,
       shippingFee,
     });
-    setPlacedOrder(order);
+    setSubmitting(false);
+    if (order) {
+      setPlacedOrder(order);
+    }
   };
 
   if (placedOrder) {
@@ -88,11 +106,11 @@ export default function CheckoutPage() {
               Thank You, {placedOrder.customerName}!
             </h1>
             <p className="text-sm text-slate-500 mt-2">
-              Your multi-vendor order{" "}
+              Your order{" "}
               <span className="font-extrabold text-[#091322]">
                 {placedOrder.orderNumber}
               </span>{" "}
-              has been routed to the respective verified sellers for immediate dispatch.
+              has been saved to Supabase and routed to your verified sellers.
             </p>
 
             <div className="mt-6 rounded-2xl bg-[#F7FBFE] border border-slate-200 p-4 text-left text-xs space-y-2">
@@ -111,7 +129,8 @@ export default function CheckoutPage() {
               <div className="flex justify-between">
                 <span className="text-slate-500">Delivery To</span>
                 <span className="font-semibold text-[#091322]">
-                  {placedOrder.shippingAddress.city}, {placedOrder.shippingAddress.district}
+                  {placedOrder.shippingAddress.city},{" "}
+                  {placedOrder.shippingAddress.district}
                 </span>
               </div>
             </div>
@@ -144,7 +163,8 @@ export default function CheckoutPage() {
             Secure Multi-Vendor Checkout
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Islandwide delivery with Cash on Delivery, Bank Transfer, or Card Payment
+            Islandwide delivery with Cash on Delivery, Bank Transfer (R2 Receipt
+            Upload), or Card Payment
           </p>
         </div>
 
@@ -161,10 +181,12 @@ export default function CheckoutPage() {
             </Link>
           </div>
         ) : (
-          <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            {/* Left Checkout Details (7 Cols) */}
+          <form
+            onSubmit={handlePlaceOrder}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-8"
+          >
+            {/* Left Shipping & Payment */}
             <div className="lg:col-span-7 space-y-6">
-              {/* Shipping Information */}
               <div className="rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-4">
                 <h2 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
                   <Truck className="w-5 h-5 text-[#22A8E3]" />
@@ -180,12 +202,13 @@ export default function CheckoutPage() {
                       required
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Recipient full name"
                       className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
                     />
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-600 block mb-1">
-                      Mobile Number (Courier SMS)
+                      Mobile Number
                     </label>
                     <input
                       required
@@ -203,6 +226,7 @@ export default function CheckoutPage() {
                       type="email"
                       value={customerEmail}
                       onChange={(e) => setCustomerEmail(e.target.value)}
+                      placeholder="you@example.com"
                       className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
                     />
                   </div>
@@ -214,6 +238,7 @@ export default function CheckoutPage() {
                       required
                       value={street}
                       onChange={(e) => setStreet(e.target.value)}
+                      placeholder="House No, Street Name"
                       className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
                     />
                   </div>
@@ -225,6 +250,7 @@ export default function CheckoutPage() {
                       required
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
+                      placeholder="e.g., Colombo 05"
                       className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
                     />
                   </div>
@@ -251,6 +277,7 @@ export default function CheckoutPage() {
                     <input
                       value={postalCode}
                       onChange={(e) => setPostalCode(e.target.value)}
+                      placeholder="00500"
                       className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
                     />
                   </div>
@@ -275,7 +302,7 @@ export default function CheckoutPage() {
                     {
                       id: "bank_transfer" as const,
                       title: "Bank Transfer",
-                      sub: "Upload BOC / ComBank slip",
+                      sub: "Upload slip to R2",
                       icon: Building2,
                     },
                     {
@@ -308,7 +335,9 @@ export default function CheckoutPage() {
                         <p className="text-xs font-extrabold text-[#091322]">
                           {method.title}
                         </p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">{method.sub}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {method.sub}
+                        </p>
                       </button>
                     );
                   })}
@@ -322,110 +351,94 @@ export default function CheckoutPage() {
                       </p>
                       <p>Commercial Bank of Ceylon — Kollupitiya Branch</p>
                       <p>
-                        Account No: <span className="font-extrabold">1000849201</span> • Name:{" "}
-                        <span className="font-bold">SHODEPSO Marketplace (Pvt) Ltd</span>
+                        Account No: <span className="font-extrabold">1000849201</span>{" "}
+                        • Name:{" "}
+                        <span className="font-bold">SHODEPSO Marketplace</span>
                       </p>
                     </div>
                     <label className="flex items-center justify-center gap-2 border-2 border-dashed border-[#22A8E3]/40 rounded-xl p-4 bg-white cursor-pointer hover:bg-[#EFF8FD] transition-colors">
                       <Upload className="w-4 h-4 text-[#22A8E3]" />
                       <span className="text-xs font-bold text-[#091322]">
-                        {bankSlipName || "Upload Transfer Receipt (JPG / PNG / PDF)"}
+                        {bankSlipFile
+                          ? bankSlipFile.name
+                          : "Upload Transfer Receipt (Uploads to Cloudflare R2)"}
                       </span>
                       <input
                         type="file"
+                        accept="image/*,application/pdf"
                         className="hidden"
                         onChange={(e) =>
-                          setBankSlipName(e.target.files?.[0]?.name || "bank-slip.jpg")
+                          setBankSlipFile(e.target.files?.[0] || null)
                         }
                       />
                     </label>
                   </div>
                 )}
-
-                {paymentMethod === "card" && (
-                  <div className="rounded-2xl bg-[#091322] text-white p-4 space-y-3">
-                    <p className="text-xs font-bold text-[#38BDF8]">
-                      PayHere / Visa / Mastercard Sandbox Ready
-                    </p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <input
-                        placeholder="4532 •••• •••• 8910"
-                        defaultValue="4532 8810 4421 8910"
-                        className="col-span-2 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#38BDF8]"
-                      />
-                      <input
-                        placeholder="MM / YY"
-                        defaultValue="09 / 29"
-                        className="rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#38BDF8]"
-                      />
-                      <input
-                        placeholder="CVV"
-                        defaultValue="482"
-                        className="rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#38BDF8]"
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
 
-            {/* Right Multi-Vendor Split Summary (5 Cols) */}
+            {/* Right Summary */}
             <div className="lg:col-span-5">
               <div className="sticky top-28 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-5">
                 <h2 className="text-base font-extrabold text-[#091322]">
-                  Order Summary ({Object.keys(groupedByVendor).length} Seller Packages)
+                  Order Summary ({Object.keys(groupedByVendor).length} Seller
+                  Package{Object.keys(groupedByVendor).length === 1 ? "" : "s"})
                 </h2>
 
                 <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
-                  {Object.entries(groupedByVendor).map(([vendorId, items], idx) => {
-                    const vendor = getVendorById(vendorId);
-                    return (
-                      <div
-                        key={vendorId}
-                        className="rounded-2xl border border-slate-200 overflow-hidden"
-                      >
-                        <div className="px-3.5 py-2 bg-[#F7FBFE] border-b border-slate-100 flex items-center justify-between text-xs">
-                          <span className="font-bold text-[#091322] inline-flex items-center gap-1">
-                            <Package className="w-3.5 h-3.5 text-[#22A8E3]" />
-                            Pkg {idx + 1}: {vendor?.storeName}
-                            {vendor?.verified && (
-                              <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
-                            )}
-                          </span>
-                          <span className="text-[10px] text-slate-500">{districtInfo.eta}</span>
-                        </div>
-                        <div className="divide-y divide-slate-100">
-                          {items.map((item) => {
-                            const product = getProductById(item.productId);
-                            if (!product) return null;
-                            return (
-                              <div
-                                key={`${item.productId}-${item.selectedVariant}`}
-                                className="p-3 flex items-center gap-3 text-xs"
-                              >
-                                <img
-                                  src={product.images[0]}
-                                  alt={product.title}
-                                  className="w-12 h-12 rounded-xl object-cover shrink-0"
-                                />
-                                <div className="flex-1 min-w-0">
-                                  <p className="font-bold text-[#091322] truncate">
-                                    {product.title}
-                                  </p>
-                                  <p className="text-[11px] text-slate-400">
-                                    {item.selectedVariant} × {item.quantity}
-                                  </p>
+                  {Object.entries(groupedByVendor).map(
+                    ([vendorId, items], idx) => {
+                      const vendor = getVendorById(vendorId);
+                      return (
+                        <div
+                          key={vendorId}
+                          className="rounded-2xl border border-slate-200 overflow-hidden"
+                        >
+                          <div className="px-3.5 py-2 bg-[#F7FBFE] border-b border-slate-100 flex items-center justify-between text-xs">
+                            <span className="font-bold text-[#091322] inline-flex items-center gap-1">
+                              <Package className="w-3.5 h-3.5 text-[#22A8E3]" />
+                              Pkg {idx + 1}: {vendor?.storeName}
+                              {vendor?.verified && (
+                                <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                              )}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              {districtInfo.eta}
+                            </span>
+                          </div>
+                          <div className="divide-y divide-slate-100">
+                            {items.map((item) => {
+                              const product = getProductById(item.productId);
+                              if (!product) return null;
+                              return (
+                                <div
+                                  key={`${item.productId}-${item.selectedVariant}`}
+                                  className="p-3 flex items-center gap-3 text-xs"
+                                >
+                                  <img
+                                    src={product.images[0]}
+                                    alt={product.title}
+                                    className="w-12 h-12 rounded-xl object-cover shrink-0"
+                                  />
+                                  <div className="flex-1 min-w-0">
+                                    <p className="font-bold text-[#091322] truncate">
+                                      {product.title}
+                                    </p>
+                                    <p className="text-[11px] text-slate-400">
+                                      {item.selectedVariant} × {item.quantity}
+                                    </p>
+                                  </div>
+                                  <span className="font-extrabold text-[#091322] tabular-nums">
+                                    {formatLKR(product.price * item.quantity)}
+                                  </span>
                                 </div>
-                                <span className="font-extrabold text-[#091322] tabular-nums">
-                                  {formatLKR(product.price * item.quantity)}
-                                </span>
-                              </div>
-                            );
-                          })}
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    }
+                  )}
                 </div>
 
                 <div className="pt-4 border-t border-slate-100 space-y-2 text-xs">
@@ -451,9 +464,17 @@ export default function CheckoutPage() {
 
                 <button
                   type="submit"
-                  className="w-full py-3.5 rounded-2xl shodepso-cyan-gradient text-white text-sm font-extrabold shadow-lg shadow-[#22A8E3]/25 hover:brightness-105 transition-all cursor-pointer"
+                  disabled={submitting}
+                  className="w-full py-3.5 rounded-2xl shodepso-cyan-gradient text-white text-sm font-extrabold shadow-lg shadow-[#22A8E3]/25 hover:brightness-105 transition-all cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-60"
                 >
-                  Confirm &amp; Place Order ({formatLKR(grandTotal)})
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Processing Order...
+                    </>
+                  ) : (
+                    `Confirm & Place Order (${formatLKR(grandTotal)})`
+                  )}
                 </button>
 
                 <p className="text-[11px] text-center text-slate-400 flex items-center justify-center gap-1.5">

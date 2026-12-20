@@ -10,6 +10,18 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  "r2_buckets": [
+    {
+      "binding": "SHODEPSO_MEDIA",
+      "bucket_name": "shodepso-media"
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://ojlxusmatenizmdnfjhq.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9qbHh1c21hdGVuaXptZG5mamhxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NTk5MzgsImV4cCI6MjExMzMzNTkzOH0.b2ag1qIxWH6QrWFal_obkDRwb_Um753Mu66QPLs7bGw",
+    "NEXT_PUBLIC_R2_PUBLIC_URL": "https://cdn.shodepso.com",
+    "NEXT_PUBLIC_SITE_URL": "https://shodepso.com"
+  },
   "observability": {
     "enabled": true
   }

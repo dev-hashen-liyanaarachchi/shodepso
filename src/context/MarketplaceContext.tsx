@@ -1,6 +1,13 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   CartItem,
   Category,
@@ -14,25 +21,27 @@ import {
   ProductReview,
   ProductStatus,
   UserProfile,
-  UserRole,
   Vendor,
   VendorStatus,
 } from "@/types/marketplace";
-import {
-  DEMO_USERS,
-  INITIAL_CATEGORIES,
-  INITIAL_ORDERS,
-  INITIAL_PAYOUTS,
-  INITIAL_PRODUCTS,
-  INITIAL_REVIEWS,
-  INITIAL_SETTINGS,
-  INITIAL_VENDORS,
-} from "@/data/seedData";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMediaUrl, uploadFileToR2 } from "@/lib/r2";
 import { slugify } from "@/lib/utils";
 
-const STORAGE_KEY = "shodepso_marketplace_v1";
+const CART_STORAGE_KEY = "shodepso_shopper_bag_v2";
+
+const DEFAULT_SETTINGS: PlatformSettings = {
+  announcementText:
+    "Free Shipping for Orders Over Rs. 5,000 • Islandwide Express Delivery",
+  freeShippingThreshold: 5000,
+  defaultCommissionRate: 8,
+  heroTitleLine1: "Shop Smarter",
+  heroTitleLine2: "Live Better",
+  heroSubtitle:
+    "Discover verified multi-vendor tech, lifestyle & home essentials at unbeatable islandwide prices.",
+  supportPhone: "+94 77 123 4567",
+  supportEmail: "support@shodepso.com",
+};
 
 interface ToastItem {
   id: string;
@@ -49,7 +58,7 @@ interface PlaceOrderInput {
   district: string;
   postalCode: string;
   paymentMethod: PaymentMethod;
-  bankSlipName?: string;
+  bankSlipFile?: File | null;
   shippingFee: number;
 }
 
@@ -62,7 +71,8 @@ interface NewProductInput {
   price: number;
   compareAtPrice?: number;
   stock: number;
-  imageUrl: string;
+  imageFiles?: File[];
+  fallbackImageUrl?: string;
   warranty?: string;
   isFlashDeal?: boolean;
   variantName?: string;
@@ -71,26 +81,27 @@ interface NewProductInput {
 
 interface MarketplaceContextValue {
   // Status
-  isSupabaseLive: boolean;
-  hydrated: boolean;
+  loading: boolean;
+  authLoading: boolean;
   toasts: ToastItem[];
   notify: (message: string, type?: ToastItem["type"]) => void;
+  refreshData: () => Promise<void>;
 
-  // User & Auth
-  currentUser: UserProfile;
-  switchDemoRole: (role: UserRole) => void;
-  signInDemoOrSupabase: (email: string, password: string, role?: UserRole) => Promise<void>;
-  applyAsVendor: (data: {
-    storeName: string;
-    ownerName: string;
+  // Real Supabase Auth
+  currentUser: UserProfile | null;
+  signUp: (input: {
+    fullName: string;
     email: string;
+    password: string;
     phone: string;
-    city: string;
-    tagline: string;
-    description: string;
-  }) => Vendor;
+  }) => Promise<{ ok: boolean; message?: string }>;
+  signIn: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; role?: UserProfile["role"]; message?: string }>;
+  signOut: () => Promise<void>;
 
-  // Data Entities
+  // Live Supabase Entities
   settings: PlatformSettings;
   categories: Category[];
   vendors: Vendor[];
@@ -125,132 +136,249 @@ interface MarketplaceContextValue {
   toggleWishlist: (productId: string) => void;
   toggleCompare: (productId: string) => void;
   clearCompare: () => void;
-  toggleFollowVendor: (vendorId: string) => void;
-  placeOrder: (input: PlaceOrderInput) => Order;
-  addReview: (productId: string, rating: number, comment: string) => void;
+  toggleFollowVendor: (vendorId: string) => Promise<void>;
+  placeOrder: (input: PlaceOrderInput) => Promise<Order | null>;
+  addReview: (productId: string, rating: number, comment: string) => Promise<void>;
 
-  // Vendor Actions
-  addVendorProduct: (input: NewProductInput) => Product;
-  updateProductStockOrPrice: (productId: string, price: number, stock: number) => void;
-  deleteProduct: (productId: string) => void;
-  updateOrderItemStatus: (orderId: string, itemId: string, status: OrderItemStatus) => void;
+  // Vendor Actions (Live Supabase + Cloudflare R2)
+  applyAsVendor: (data: {
+    storeName: string;
+    ownerName: string;
+    email: string;
+    phone: string;
+    city: string;
+    tagline: string;
+    description: string;
+    logoFile?: File | null;
+  }) => Promise<Vendor | null>;
+  addVendorProduct: (input: NewProductInput) => Promise<Product | null>;
+  updateProductStockOrPrice: (
+    productId: string,
+    price: number,
+    stock: number
+  ) => Promise<void>;
+  deleteProduct: (productId: string) => Promise<void>;
+  updateOrderItemStatus: (
+    orderId: string,
+    itemId: string,
+    status: OrderItemStatus
+  ) => Promise<void>;
   requestPayout: (data: {
     vendorId: string;
     amount: number;
     bankName: string;
     accountNumber: string;
     accountHolder: string;
-  }) => void;
+  }) => Promise<void>;
   updateVendorStoreProfile: (
     vendorId: string,
-    updates: Partial<Pick<Vendor, "storeName" | "tagline" | "description" | "city" | "phone">>
-  ) => void;
+    updates: Partial<Pick<Vendor, "storeName" | "tagline" | "description" | "city" | "phone">>,
+    logoFile?: File | null
+  ) => Promise<void>;
 
-  // Admin Actions
-  updateVendorStatus: (vendorId: string, status: VendorStatus, verified?: boolean) => void;
-  updateVendorCommission: (vendorId: string, commissionRate: number) => void;
-  moderateProduct: (productId: string, status: ProductStatus) => void;
-  toggleProductFlashDeal: (productId: string) => void;
-  verifyOrderPayment: (orderId: string) => void;
-  updatePayoutStatus: (payoutId: string, status: PayoutStatus) => void;
-  updatePlatformSettings: (updates: Partial<PlatformSettings>) => void;
-  resetDemoData: () => void;
+  // Admin Actions (Live Supabase)
+  updateVendorStatus: (
+    vendorId: string,
+    status: VendorStatus,
+    verified?: boolean
+  ) => Promise<void>;
+  updateVendorCommission: (vendorId: string, commissionRate: number) => Promise<void>;
+  moderateProduct: (productId: string, status: ProductStatus) => Promise<void>;
+  toggleProductFlashDeal: (productId: string) => Promise<void>;
+  verifyOrderPayment: (orderId: string) => Promise<void>;
+  updatePayoutStatus: (payoutId: string, status: PayoutStatus) => Promise<void>;
+  updatePlatformSettings: (updates: Partial<PlatformSettings>) => Promise<void>;
 }
 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
 
+// DB Row Mappers
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function mapVendor(row: any): Vendor {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    storeName: row.store_name,
+    slug: row.slug,
+    tagline: row.tagline || "",
+    description: row.description || "",
+    ownerName: row.owner_name || "",
+    email: row.email,
+    phone: row.phone || "",
+    city: row.city || "Colombo",
+    logoR2Key: row.logo_r2_key || null,
+    logoUrl: row.logo_r2_key ? resolveMediaUrl(row.logo_r2_key) : null,
+    status: row.status,
+    verified: Boolean(row.verified),
+    commissionRate: Number(row.commission_rate ?? 8),
+    rating: Number(row.rating ?? 5),
+    reviewCount: Number(row.review_count ?? 0),
+    followers: Number(row.followers ?? 0),
+    responseRate: Number(row.response_rate ?? 100),
+    shipOnTime: Number(row.ship_on_time ?? 100),
+    joinedAt: String(row.created_at || "").slice(0, 10),
+    accentInitials:
+      row.accent_initials ||
+      String(row.store_name || "SH")
+        .split(" ")
+        .map((w: string) => w[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase(),
+    totalSales: Number(row.total_sales ?? 0),
+  };
+}
+
+function mapProduct(row: any): Product {
+  const rawKeys: string[] = Array.isArray(row.images) ? row.images : [];
+  const resolved =
+    rawKeys.length > 0
+      ? rawKeys.map((k) => resolveMediaUrl(k))
+      : ["/shodepso-logo.png"];
+
+  return {
+    id: row.id,
+    vendorId: row.vendor_id,
+    categorySlug: row.category_slug,
+    title: row.title,
+    slug: row.slug,
+    shortDescription: row.short_description || "",
+    description: row.description || "",
+    price: Number(row.price ?? 0),
+    compareAtPrice: row.compare_at_price ? Number(row.compare_at_price) : undefined,
+    stock: Number(row.stock ?? 0),
+    soldCount: Number(row.sold_count ?? 0),
+    rating: Number(row.rating ?? 5),
+    reviewCount: Number(row.review_count ?? 0),
+    images: resolved,
+    imageKeys: rawKeys,
+    badge: row.badge || undefined,
+    isFlashDeal: Boolean(row.is_flash_deal),
+    flashClaimedPercent:
+      row.flash_claimed_percent !== null && row.flash_claimed_percent !== undefined
+        ? Number(row.flash_claimed_percent)
+        : undefined,
+    freeShipping: Boolean(row.free_shipping),
+    warranty: row.warranty || "1 Year Seller Warranty",
+    sku: row.sku || "",
+    status: row.status,
+    variants: Array.isArray(row.variants) ? row.variants : [],
+    specs: row.specs && typeof row.specs === "object" ? row.specs : {},
+    createdAt: String(row.created_at || "").slice(0, 10),
+  };
+}
+
+function mapOrder(row: any): Order {
+  const rawItems = Array.isArray(row.order_items) ? row.order_items : [];
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    customerId: row.customer_id,
+    customerName: row.customer_name,
+    customerEmail: row.customer_email,
+    customerPhone: row.customer_phone,
+    shippingAddress: row.shipping_address || {
+      street: "",
+      city: "",
+      district: "Colombo",
+      postalCode: "",
+    },
+    paymentMethod: row.payment_method,
+    paymentStatus: row.payment_status,
+    bankSlipR2Key: row.bank_slip_r2_key || null,
+    bankSlipUrl: row.bank_slip_r2_key
+      ? resolveMediaUrl(row.bank_slip_r2_key)
+      : null,
+    subtotal: Number(row.subtotal ?? 0),
+    shippingFee: Number(row.shipping_fee ?? 0),
+    total: Number(row.total ?? 0),
+    createdAt: row.created_at,
+    items: rawItems.map((oi: any) => ({
+      id: oi.id,
+      productId: oi.product_id || "",
+      vendorId: oi.vendor_id,
+      productTitle: oi.product_title,
+      productImage: resolveMediaUrl(oi.product_image),
+      variantLabel: oi.variant_label || "Standard",
+      quantity: Number(oi.quantity ?? 1),
+      unitPrice: Number(oi.unit_price ?? 0),
+      commissionRate: Number(oi.commission_rate ?? 8),
+      commissionAmount: Number(oi.commission_amount ?? 0),
+      vendorEarning: Number(oi.vendor_earning ?? 0),
+      status: oi.status,
+    })),
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
 export function MarketplaceProvider({ children }: { children: React.ReactNode }) {
-  const [hydrated, setHydrated] = useState(false);
+  const supabase = useMemo(() => createClient(), []);
+
+  const [loading, setLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(true);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const [currentUser, setCurrentUser] = useState<UserProfile>(DEMO_USERS.customer);
-  const [settings, setSettings] = useState<PlatformSettings>(INITIAL_SETTINGS);
-  const [categories] = useState<Category[]>(INITIAL_CATEGORIES);
-  const [vendors, setVendors] = useState<Vendor[]>(INITIAL_VENDORS);
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
-  const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
-  const [payouts, setPayouts] = useState<PayoutRequest[]>(INITIAL_PAYOUTS);
-  const [reviews, setReviews] = useState<ProductReview[]>(INITIAL_REVIEWS);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_SETTINGS);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
 
-  const [cart, setCart] = useState<CartItem[]>([
-    { productId: "prd-1", vendorId: "vnd-pulseaudio", quantity: 1, selectedVariant: "Pearl White" },
-  ]);
-  const [wishlist, setWishlist] = useState<string[]>(["prd-2", "prd-5"]);
+  // Client-only shopping bag state
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [wishlist, setWishlist] = useState<string[]>([]);
   const [compareIds, setCompareIds] = useState<string[]>([]);
-  const [followedVendorIds, setFollowedVendorIds] = useState<string[]>(["vnd-techzone"]);
+  const [followedVendorIds, setFollowedVendorIds] = useState<string[]>([]);
+  const [bagHydrated, setBagHydrated] = useState(false);
 
   const [cartOpen, setCartOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [quickViewProductId, setQuickViewProductId] = useState<string | null>(null);
 
-  const notify = (message: string, type: ToastItem["type"] = "success") => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-2), { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
-  };
+  const notify = useCallback(
+    (message: string, type: ToastItem["type"] = "success") => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-2), { id, message, type }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3600);
+    },
+    []
+  );
 
-  // Hydrate persisted state from localStorage
+  // Hydrate shopper's cart/wishlist from localStorage (NOT database mock data)
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(CART_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed.settings) setSettings(parsed.settings);
-        if (parsed.vendors) setVendors(parsed.vendors);
-        if (parsed.products) setProducts(parsed.products);
-        if (parsed.orders) setOrders(parsed.orders);
-        if (parsed.payouts) setPayouts(parsed.payouts);
-        if (parsed.reviews) setReviews(parsed.reviews);
-        if (parsed.cart) setCart(parsed.cart);
-        if (parsed.wishlist) setWishlist(parsed.wishlist);
-        if (parsed.followedVendorIds) setFollowedVendorIds(parsed.followedVendorIds);
-        if (parsed.currentUser) setCurrentUser(parsed.currentUser);
+        if (Array.isArray(parsed.cart)) setCart(parsed.cart);
+        if (Array.isArray(parsed.wishlist)) setWishlist(parsed.wishlist);
+        if (Array.isArray(parsed.followedVendorIds))
+          setFollowedVendorIds(parsed.followedVendorIds);
       }
     } catch {
-      // ignore corrupted storage
+      // ignore
     }
-    setHydrated(true);
+    setBagHydrated(true);
   }, []);
 
-  // Persist state on changes
   useEffect(() => {
-    if (!hydrated) return;
+    if (!bagHydrated) return;
     try {
       localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          settings,
-          vendors,
-          products,
-          orders,
-          payouts,
-          reviews,
-          cart,
-          wishlist,
-          followedVendorIds,
-          currentUser,
-        })
+        CART_STORAGE_KEY,
+        JSON.stringify({ cart, wishlist, followedVendorIds })
       );
     } catch {
-      // ignore storage quota errors
+      // ignore
     }
-  }, [
-    hydrated,
-    settings,
-    vendors,
-    products,
-    orders,
-    payouts,
-    reviews,
-    cart,
-    wishlist,
-    followedVendorIds,
-    currentUser,
-  ]);
+  }, [bagHydrated, cart, wishlist, followedVendorIds]);
 
-  // Keyboard shortcut: Ctrl+K / Cmd+K for Instant Smart Search
+  // Keyboard shortcut Ctrl+K / Cmd+K
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -261,6 +389,155 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  // Load authenticated user's profile + owned vendor ID from Supabase
+  const loadCurrentUser = useCallback(async (): Promise<UserProfile | null> => {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      setCurrentUser(null);
+      setAuthLoading(false);
+      return null;
+    }
+
+    const [{ data: profile }, { data: ownedVendor }] = await Promise.all([
+      supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+      supabase.from("vendors").select("id").eq("owner_id", user.id).maybeSingle(),
+    ]);
+
+    const mappedUser: UserProfile = {
+      id: user.id,
+      name:
+        profile?.full_name ||
+        (user.user_metadata?.full_name as string) ||
+        user.email?.split("@")[0] ||
+        "User",
+      email: profile?.email || user.email || "",
+      phone: profile?.phone || "",
+      role: (profile?.role as UserProfile["role"]) || "customer",
+      vendorId: ownedVendor?.id,
+      city: profile?.city || "Colombo",
+    };
+
+    setCurrentUser(mappedUser);
+    setAuthLoading(false);
+    return mappedUser;
+  }, [supabase]);
+
+  // Fetch 100% live marketplace data from Supabase PostgreSQL
+  const refreshData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [
+        settingsRes,
+        categoriesRes,
+        vendorsRes,
+        productsRes,
+        ordersRes,
+        payoutsRes,
+        reviewsRes,
+      ] = await Promise.all([
+        supabase.from("platform_settings").select("*").eq("id", 1).maybeSingle(),
+        supabase.from("categories").select("*").order("sort_order", { ascending: true }),
+        supabase.from("vendors").select("*").order("created_at", { ascending: false }),
+        supabase.from("products").select("*").order("created_at", { ascending: false }),
+        supabase
+          .from("orders")
+          .select("*, order_items(*)")
+          .order("created_at", { ascending: false }),
+        supabase.from("payouts").select("*").order("requested_at", { ascending: false }),
+        supabase.from("reviews").select("*").order("created_at", { ascending: false }),
+      ]);
+
+      if (settingsRes.data) {
+        const s = settingsRes.data;
+        setSettings({
+          announcementText: s.announcement_text,
+          freeShippingThreshold: Number(s.free_shipping_threshold ?? 5000),
+          defaultCommissionRate: Number(s.default_commission_rate ?? 8),
+          heroTitleLine1: s.hero_title_line_1,
+          heroTitleLine2: s.hero_title_line_2,
+          heroSubtitle: s.hero_subtitle,
+          supportPhone: s.support_phone,
+          supportEmail: s.support_email,
+        });
+      }
+
+      if (categoriesRes.data) {
+        setCategories(
+          categoriesRes.data.map((c: Record<string, unknown>) => ({
+            id: String(c.id),
+            name: String(c.name),
+            slug: String(c.slug),
+            icon: String(c.icon || "Package"),
+            description: String(c.description || ""),
+            commissionRate: Number(c.commission_rate ?? 8),
+            featured: Boolean(c.featured),
+          }))
+        );
+      }
+
+      if (vendorsRes.data) {
+        setVendors(vendorsRes.data.map(mapVendor));
+      }
+
+      if (productsRes.data) {
+        setProducts(productsRes.data.map(mapProduct));
+      }
+
+      if (ordersRes.data) {
+        setOrders(ordersRes.data.map(mapOrder));
+      }
+
+      if (payoutsRes.data) {
+        setPayouts(
+          payoutsRes.data.map((p: Record<string, unknown>) => ({
+            id: String(p.id),
+            vendorId: String(p.vendor_id),
+            vendorName: String(p.vendor_name || "Vendor"),
+            amount: Number(p.amount ?? 0),
+            bankName: String(p.bank_name),
+            accountNumber: String(p.account_number),
+            accountHolder: String(p.account_holder),
+            status: p.status as PayoutStatus,
+            requestedAt: String(p.requested_at || "").slice(0, 10),
+            paidAt: p.paid_at ? String(p.paid_at).slice(0, 10) : null,
+          }))
+        );
+      }
+
+      if (reviewsRes.data) {
+        setReviews(
+          reviewsRes.data.map((r: Record<string, unknown>) => ({
+            id: String(r.id),
+            productId: String(r.product_id),
+            customerName: String(r.customer_name),
+            rating: Number(r.rating ?? 5),
+            comment: String(r.comment),
+            verifiedPurchase: Boolean(r.verified_purchase),
+            createdAt: String(r.created_at || "").slice(0, 10),
+          }))
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase]);
+
+  // Initial load + listen to real Supabase Auth session changes
+  useEffect(() => {
+    void loadCurrentUser().then(() => refreshData());
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(() => {
+      void loadCurrentUser().then(() => refreshData());
+    });
+
+    return () => subscription.unsubscribe();
+  }, [supabase, loadCurrentUser, refreshData]);
 
   const getVendorById = (id: string) => vendors.find((v) => v.id === id);
   const getProductById = (id: string) => products.find((p) => p.id === id);
@@ -279,84 +556,75 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     [cart, products]
   );
 
-  // Auth / Role helpers
-  const switchDemoRole = (role: UserRole) => {
-    setCurrentUser(DEMO_USERS[role]);
-    notify(`Switched active session to ${role.toUpperCase()} (${DEMO_USERS[role].name})`, "info");
-  };
-
-  const signInDemoOrSupabase = async (
-    email: string,
-    password: string,
-    role: UserRole = "customer"
-  ) => {
-    if (isSupabaseConfigured) {
-      const supabase = createClient();
-      if (supabase) {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) {
-          notify(error.message, "warning");
-          return;
-        }
-      }
-    }
-    const base = DEMO_USERS[role];
-    setCurrentUser({
-      ...base,
-      email: email || base.email,
-      name: email ? email.split("@")[0].replace(/[._]/g, " ") : base.name,
-    });
-    notify(`Welcome back to SHODEPSO! Signed in as ${role}.`, "success");
-  };
-
-  const applyAsVendor = (data: {
-    storeName: string;
-    ownerName: string;
+  // ================= REAL SUPABASE AUTH =================
+  const signUp = async (input: {
+    fullName: string;
     email: string;
+    password: string;
     phone: string;
-    city: string;
-    tagline: string;
-    description: string;
   }) => {
-    const initials = data.storeName
-      .split(" ")
-      .map((w) => w[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase();
+    const { data, error } = await supabase.auth.signUp({
+      email: input.email.trim(),
+      password: input.password,
+      options: {
+        data: {
+          full_name: input.fullName.trim(),
+          phone: input.phone.trim(),
+          role: "customer",
+        },
+      },
+    });
 
-    const newVendor: Vendor = {
-      id: `vnd-${Date.now()}`,
-      storeName: data.storeName,
-      slug: slugify(data.storeName),
-      tagline: data.tagline,
-      description: data.description,
-      ownerName: data.ownerName,
-      email: data.email,
-      phone: data.phone,
-      city: data.city,
-      status: "pending",
-      verified: false,
-      commissionRate: settings.defaultCommissionRate,
-      rating: 0,
-      reviewCount: 0,
-      followers: 0,
-      responseRate: 100,
-      shipOnTime: 100,
-      joinedAt: new Date().toISOString().slice(0, 10),
-      accentInitials: initials || "SH",
-      totalSales: 0,
-    };
-    setVendors((prev) => [newVendor, ...prev]);
+    if (error) {
+      notify(error.message, "warning");
+      return { ok: false, message: error.message };
+    }
+
+    if (data.session) {
+      await loadCurrentUser();
+      await refreshData();
+      notify(`Welcome to SHODEPSO, ${input.fullName}!`, "success");
+      return { ok: true };
+    }
+
     notify(
-      `Seller application for "${data.storeName}" submitted! Approve it inside Admin Panel -> Vendors.`,
-      "success"
+      "Account created! Check your email to confirm (or disable email confirmation in Supabase Auth settings).",
+      "info"
     );
-    return newVendor;
+    return {
+      ok: true,
+      message: "Check your email inbox to confirm your account before signing in.",
+    };
   };
 
-  // Cart & Shopping Actions
-  const addToCart = (productId: string, selectedVariant?: string, quantity = 1) => {
+  const signIn = async (email: string, password: string) => {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) {
+      notify(error.message, "warning");
+      return { ok: false, message: error.message };
+    }
+    const profile = await loadCurrentUser();
+    await refreshData();
+    notify(`Signed in as ${profile?.name || email}`, "success");
+    return { ok: true, role: profile?.role };
+  };
+
+  const signOut = async () => {
+    await supabase.auth.signOut();
+    setCurrentUser(null);
+    await refreshData();
+    notify("Signed out successfully", "info");
+  };
+
+  // ================= CART & SHOPPER ACTIONS =================
+  const addToCart = (
+    productId: string,
+    selectedVariant?: string,
+    quantity = 1
+  ) => {
     const product = products.find((p) => p.id === productId);
     if (!product) return;
 
@@ -395,12 +663,17 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const removeFromCart = (productId: string, selectedVariant: string) => {
     setCart((prev) =>
       prev.filter(
-        (i) => !(i.productId === productId && i.selectedVariant === selectedVariant)
+        (i) =>
+          !(i.productId === productId && i.selectedVariant === selectedVariant)
       )
     );
   };
 
-  const updateCartQty = (productId: string, selectedVariant: string, quantity: number) => {
+  const updateCartQty = (
+    productId: string,
+    selectedVariant: string,
+    quantity: number
+  ) => {
     if (quantity <= 0) {
       removeFromCart(productId, selectedVariant);
       return;
@@ -426,9 +699,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const toggleCompare = (productId: string) => {
     setCompareIds((prev) => {
-      if (prev.includes(productId)) {
-        return prev.filter((id) => id !== productId);
-      }
+      if (prev.includes(productId)) return prev.filter((id) => id !== productId);
       if (prev.length >= 3) {
         notify("You can compare up to 3 products side-by-side.", "warning");
         return prev;
@@ -440,24 +711,52 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const clearCompare = () => setCompareIds([]);
 
-  const toggleFollowVendor = (vendorId: string) => {
+  const toggleFollowVendor = async (vendorId: string) => {
     const isFollowing = followedVendorIds.includes(vendorId);
     setFollowedVendorIds((prev) =>
       isFollowing ? prev.filter((id) => id !== vendorId) : [...prev, vendorId]
     );
-    setVendors((prev) =>
-      prev.map((v) =>
-        v.id === vendorId
-          ? { ...v, followers: v.followers + (isFollowing ? -1 : 1) }
-          : v
-      )
-    );
-    notify(isFollowing ? "Unfollowed store" : "Following verified store!", "info");
+    const vendor = vendors.find((v) => v.id === vendorId);
+    if (vendor) {
+      const nextCount = Math.max(0, vendor.followers + (isFollowing ? -1 : 1));
+      setVendors((prev) =>
+        prev.map((v) => (v.id === vendorId ? { ...v, followers: nextCount } : v))
+      );
+      await supabase
+        .from("vendors")
+        .update({ followers: nextCount })
+        .eq("id", vendorId);
+    }
+    notify(isFollowing ? "Unfollowed store" : "Following store!", "info");
   };
 
-  const placeOrder = (input: PlaceOrderInput): Order => {
-    const orderItems = cart
-      .map((item, idx) => {
+  // ================= LIVE ORDERS + R2 BANK SLIP UPLOAD =================
+  const placeOrder = async (input: PlaceOrderInput): Promise<Order | null> => {
+    const orderId = crypto.randomUUID();
+    const orderNumber = `SHD-${new Date().getFullYear()}-${Math.floor(
+      1000 + Math.random() * 9000
+    )}`;
+
+    let bankSlipKey: string | null = null;
+    if (input.paymentMethod === "bank_transfer" && input.bankSlipFile) {
+      try {
+        const uploaded = await uploadFileToR2(
+          input.bankSlipFile,
+          "bank-slips",
+          orderId
+        );
+        bankSlipKey = uploaded.key;
+      } catch (err) {
+        notify(
+          err instanceof Error ? err.message : "Bank slip upload failed",
+          "warning"
+        );
+        return null;
+      }
+    }
+
+    const itemRows = cart
+      .map((item) => {
         const product = products.find((p) => p.id === item.productId);
         if (!product) return null;
         const vendor = vendors.find((v) => v.id === product.vendorId);
@@ -465,29 +764,80 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         const lineTotal = product.price * item.quantity;
         const commissionAmount = Math.round((lineTotal * rate) / 100);
         return {
-          id: `oi-${Date.now()}-${idx}`,
-          productId: product.id,
-          vendorId: product.vendorId,
-          productTitle: product.title,
-          productImage: product.images[0],
-          variantLabel: item.selectedVariant,
+          order_id: orderId,
+          vendor_id: product.vendorId,
+          product_id: product.id,
+          product_title: product.title,
+          product_image: product.imageKeys[0] || product.images[0] || "",
+          variant_label: item.selectedVariant,
           quantity: item.quantity,
-          unitPrice: product.price,
-          commissionRate: rate,
-          commissionAmount,
-          vendorEarning: lineTotal - commissionAmount,
-          status: "pending" as OrderItemStatus,
+          unit_price: product.price,
+          commission_rate: rate,
+          commission_amount: commissionAmount,
+          vendor_earning: lineTotal - commissionAmount,
+          status: "pending",
         };
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
-    const subtotal = orderItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    if (itemRows.length === 0) return null;
+
+    const subtotal = itemRows.reduce(
+      (s, i) => s + i.unit_price * i.quantity,
+      0
+    );
     const total = subtotal + input.shippingFee;
 
-    const newOrder: Order = {
-      id: `ord-${Date.now()}`,
-      orderNumber: `SHD-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      customerId: currentUser.id,
+    const paymentStatus =
+      input.paymentMethod === "card"
+        ? "paid"
+        : input.paymentMethod === "bank_transfer"
+        ? "awaiting_verification"
+        : "pending";
+
+    const { error: orderErr } = await supabase.from("orders").insert({
+      id: orderId,
+      order_number: orderNumber,
+      customer_id: currentUser?.id || null,
+      customer_name: input.customerName,
+      customer_email: input.customerEmail,
+      customer_phone: input.customerPhone,
+      shipping_address: {
+        street: input.street,
+        city: input.city,
+        district: input.district,
+        postalCode: input.postalCode,
+      },
+      payment_method: input.paymentMethod,
+      payment_status: paymentStatus,
+      bank_slip_r2_key: bankSlipKey,
+      subtotal,
+      shipping_fee: input.shippingFee,
+      total,
+    });
+
+    if (orderErr) {
+      notify(`Order failed: ${orderErr.message}`, "warning");
+      return null;
+    }
+
+    const { error: itemsErr } = await supabase
+      .from("order_items")
+      .insert(itemRows);
+
+    if (itemsErr) {
+      notify(`Order items error: ${itemsErr.message}`, "warning");
+      return null;
+    }
+
+    clearCart();
+    await refreshData();
+    notify(`Order ${orderNumber} saved to database!`, "success");
+
+    return {
+      id: orderId,
+      orderNumber,
+      customerId: currentUser?.id || null,
       customerName: input.customerName,
       customerEmail: input.customerEmail,
       customerPhone: input.customerPhone,
@@ -498,66 +848,159 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         postalCode: input.postalCode,
       },
       paymentMethod: input.paymentMethod,
-      paymentStatus:
-        input.paymentMethod === "card"
-          ? "paid"
-          : input.paymentMethod === "bank_transfer"
-          ? "awaiting_verification"
-          : "pending",
-      bankSlipName: input.bankSlipName,
+      paymentStatus,
+      bankSlipR2Key: bankSlipKey,
+      bankSlipUrl: bankSlipKey ? resolveMediaUrl(bankSlipKey) : null,
       subtotal,
       shippingFee: input.shippingFee,
       total,
-      items: orderItems,
       createdAt: new Date().toISOString(),
+      items: itemRows.map((r, idx) => ({
+        id: `${orderId}-${idx}`,
+        productId: r.product_id,
+        vendorId: r.vendor_id,
+        productTitle: r.product_title,
+        productImage: resolveMediaUrl(r.product_image),
+        variantLabel: r.variant_label,
+        quantity: r.quantity,
+        unitPrice: r.unit_price,
+        commissionRate: r.commission_rate,
+        commissionAmount: r.commission_amount,
+        vendorEarning: r.vendor_earning,
+        status: "pending",
+      })),
     };
-
-    setOrders((prev) => [newOrder, ...prev]);
-
-    // Decrement stock & increment sold count
-    setProducts((prev) =>
-      prev.map((p) => {
-        const orderedQty = orderItems
-          .filter((i) => i.productId === p.id)
-          .reduce((s, i) => s + i.quantity, 0);
-        if (!orderedQty) return p;
-        return {
-          ...p,
-          stock: Math.max(0, p.stock - orderedQty),
-          soldCount: p.soldCount + orderedQty,
-        };
-      })
-    );
-
-    clearCart();
-    notify(`Order ${newOrder.orderNumber} placed successfully!`, "success");
-    return newOrder;
   };
 
-  const addReview = (productId: string, rating: number, comment: string) => {
-    const newRev: ProductReview = {
-      id: `rev-${Date.now()}`,
-      productId,
-      customerName: currentUser.name,
+  // ================= LIVE REVIEWS =================
+  const addReview = async (
+    productId: string,
+    rating: number,
+    comment: string
+  ) => {
+    const reviewerName = currentUser?.name || "Verified Shopper";
+    const { error } = await supabase.from("reviews").insert({
+      product_id: productId,
+      customer_id: currentUser?.id || null,
+      customer_name: reviewerName,
       rating,
       comment,
-      verifiedPurchase: true,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    setReviews((prev) => [newRev, ...prev]);
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id !== productId) return p;
-        const newCount = p.reviewCount + 1;
-        const newAvg = Number(((p.rating * p.reviewCount + rating) / newCount).toFixed(1));
-        return { ...p, rating: newAvg, reviewCount: newCount };
-      })
-    );
-    notify("Thanks for reviewing! Your verified review is now live.", "success");
+      verified_purchase: Boolean(currentUser),
+    });
+
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+
+    await refreshData();
+    notify("Review published!", "success");
   };
 
-  // Vendor Actions
-  const addVendorProduct = (input: NewProductInput): Product => {
+  // ================= LIVE VENDOR + R2 ACTIONS =================
+  const applyAsVendor = async (data: {
+    storeName: string;
+    ownerName: string;
+    email: string;
+    phone: string;
+    city: string;
+    tagline: string;
+    description: string;
+    logoFile?: File | null;
+  }): Promise<Vendor | null> => {
+    if (!currentUser) {
+      notify("Please sign in or create an account first to apply as a Seller.", "warning");
+      return null;
+    }
+
+    const vendorId = crypto.randomUUID();
+    let logoR2Key: string | null = null;
+
+    if (data.logoFile) {
+      try {
+        const uploaded = await uploadFileToR2(data.logoFile, "vendors", vendorId);
+        logoR2Key = uploaded.key;
+      } catch (err) {
+        notify(
+          err instanceof Error ? err.message : "Store logo upload failed",
+          "warning"
+        );
+      }
+    }
+
+    const initials =
+      data.storeName
+        .split(" ")
+        .map((w) => w[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase() || "SH";
+
+    const uniqueSlug = `${slugify(data.storeName)}-${vendorId.slice(0, 4)}`;
+
+    const { data: inserted, error } = await supabase
+      .from("vendors")
+      .insert({
+        id: vendorId,
+        owner_id: currentUser.id,
+        store_name: data.storeName.trim(),
+        slug: uniqueSlug,
+        owner_name: data.ownerName.trim(),
+        tagline: data.tagline.trim(),
+        description: data.description.trim(),
+        email: data.email.trim(),
+        phone: data.phone.trim(),
+        city: data.city.trim(),
+        logo_r2_key: logoR2Key,
+        accent_initials: initials,
+        status: currentUser.role === "admin" ? "approved" : "pending",
+        verified: currentUser.role === "admin",
+        commission_rate: settings.defaultCommissionRate,
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      notify(`Could not create store: ${error.message}`, "warning");
+      return null;
+    }
+
+    await loadCurrentUser();
+    await refreshData();
+    notify(
+      currentUser.role === "admin"
+        ? `Store "${data.storeName}" created & auto-approved!`
+        : `Application for "${data.storeName}" submitted! Pending Super Admin approval.`,
+      "success"
+    );
+    return mapVendor(inserted);
+  };
+
+  const addVendorProduct = async (
+    input: NewProductInput
+  ): Promise<Product | null> => {
+    const productId = crypto.randomUUID();
+    const uploadedKeys: string[] = [];
+
+    if (input.imageFiles && input.imageFiles.length > 0) {
+      for (const file of input.imageFiles) {
+        try {
+          const res = await uploadFileToR2(file, "products", productId);
+          uploadedKeys.push(res.key);
+        } catch (err) {
+          notify(
+            err instanceof Error
+              ? err.message
+              : "Image upload to Cloudflare R2 failed",
+            "warning"
+          );
+          return null;
+        }
+      }
+    } else if (input.fallbackImageUrl?.trim()) {
+      uploadedKeys.push(input.fallbackImageUrl.trim());
+    }
+
     const opts = input.variantOptions
       ? input.variantOptions
           .split(",")
@@ -565,78 +1008,101 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           .filter(Boolean)
       : ["Standard"];
 
-    const newProduct: Product = {
-      id: `prd-${Date.now()}`,
-      vendorId: input.vendorId,
-      categorySlug: input.categorySlug,
-      title: input.title,
-      slug: `${slugify(input.title)}-${Date.now().toString().slice(-4)}`,
-      shortDescription: input.shortDescription,
-      description: input.description,
-      price: input.price,
-      compareAtPrice: input.compareAtPrice,
-      stock: input.stock,
-      soldCount: 0,
-      rating: 5.0,
-      reviewCount: 0,
-      images: [
-        input.imageUrl ||
-          "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=85",
-      ],
-      badge: input.isFlashDeal ? "Flash Deal" : "New",
-      isFlashDeal: Boolean(input.isFlashDeal),
-      flashClaimedPercent: input.isFlashDeal ? 15 : undefined,
-      freeShipping: input.price >= settings.freeShippingThreshold,
-      warranty: input.warranty || "1 Year Seller Warranty",
-      sku: `SHD-${Date.now().toString().slice(-6)}`,
-      status: "active",
-      variants: [{ name: input.variantName || "Option", options: opts }],
-      specs: {
-        Condition: "Brand New Sealed",
-        Warranty: input.warranty || "1 Year Seller Warranty",
-        Dispatch: "Islandwide Express (1–3 Days)",
-      },
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
+    const { data: inserted, error } = await supabase
+      .from("products")
+      .insert({
+        id: productId,
+        vendor_id: input.vendorId,
+        category_slug: input.categorySlug,
+        title: input.title.trim(),
+        slug: `${slugify(input.title)}-${productId.slice(0, 6)}`,
+        short_description: input.shortDescription.trim(),
+        description:
+          input.description.trim() || input.shortDescription.trim() || input.title.trim(),
+        price: input.price,
+        compare_at_price:
+          input.compareAtPrice && input.compareAtPrice > input.price
+            ? input.compareAtPrice
+            : null,
+        stock: input.stock,
+        images: uploadedKeys,
+        badge: input.isFlashDeal ? "Flash Deal" : "New",
+        is_flash_deal: Boolean(input.isFlashDeal),
+        flash_claimed_percent: input.isFlashDeal ? 10 : 0,
+        free_shipping: input.price >= settings.freeShippingThreshold,
+        warranty: input.warranty || "1 Year Seller Warranty",
+        sku: `SHD-${productId.slice(0, 6).toUpperCase()}`,
+        status: "active",
+        variants: [{ name: input.variantName || "Option", options: opts }],
+        specs: {
+          Condition: "Brand New",
+          Warranty: input.warranty || "1 Year Seller Warranty",
+          Dispatch: "Islandwide Express (1–3 Days)",
+        },
+      })
+      .select("*")
+      .single();
 
-    setProducts((prev) => [newProduct, ...prev]);
-    notify(`Published "${newProduct.title}" to SHODEPSO marketplace!`, "success");
-    return newProduct;
+    if (error) {
+      notify(`Failed to save product: ${error.message}`, "warning");
+      return null;
+    }
+
+    await refreshData();
+    notify(`Published "${input.title}" with R2 media!`, "success");
+    return mapProduct(inserted);
   };
 
-  const updateProductStockOrPrice = (productId: string, price: number, stock: number) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, price, stock } : p))
-    );
+  const updateProductStockOrPrice = async (
+    productId: string,
+    price: number,
+    stock: number
+  ) => {
+    const { error } = await supabase
+      .from("products")
+      .update({ price, stock, updated_at: new Date().toISOString() })
+      .eq("id", productId);
+
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
     notify("Product inventory updated", "success");
   };
 
-  const deleteProduct = (productId: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== productId));
-    notify("Product removed from catalog", "info");
+  const deleteProduct = async (productId: string) => {
+    const { error } = await supabase
+      .from("products")
+      .delete()
+      .eq("id", productId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify("Product deleted from database", "info");
   };
 
-  const updateOrderItemStatus = (
-    orderId: string,
+  const updateOrderItemStatus = async (
+    _orderId: string,
     itemId: string,
     status: OrderItemStatus
   ) => {
-    setOrders((prev) =>
-      prev.map((order) =>
-        order.id === orderId
-          ? {
-              ...order,
-              items: order.items.map((item) =>
-                item.id === itemId ? { ...item, status } : item
-              ),
-            }
-          : order
-      )
-    );
-    notify(`Order item marked as ${status.toUpperCase()}`, "success");
+    const { error } = await supabase
+      .from("order_items")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("id", itemId);
+
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify(`Order status updated to ${status.toUpperCase()}`, "success");
   };
 
-  const requestPayout = (data: {
+  const requestPayout = async (data: {
     vendorId: string;
     amount: number;
     bankName: string;
@@ -644,128 +1110,213 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     accountHolder: string;
   }) => {
     const vendor = vendors.find((v) => v.id === data.vendorId);
-    const req: PayoutRequest = {
-      id: `pay-${Date.now()}`,
-      vendorId: data.vendorId,
-      vendorName: vendor?.storeName || "Seller",
+    const { error } = await supabase.from("payouts").insert({
+      vendor_id: data.vendorId,
+      vendor_name: vendor?.storeName || "Seller",
       amount: data.amount,
-      bankName: data.bankName,
-      accountNumber: data.accountNumber,
-      accountHolder: data.accountHolder,
+      bank_name: data.bankName,
+      account_number: data.accountNumber,
+      account_holder: data.accountHolder,
       status: "pending",
-      requestedAt: new Date().toISOString().slice(0, 10),
-    };
-    setPayouts((prev) => [req, ...prev]);
-    notify("Payout request sent to SHODEPSO Finance!", "success");
+    });
+
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify("Payout request submitted!", "success");
   };
 
-  const updateVendorStoreProfile = (
+  const updateVendorStoreProfile = async (
     vendorId: string,
-    updates: Partial<Pick<Vendor, "storeName" | "tagline" | "description" | "city" | "phone">>
+    updates: Partial<
+      Pick<Vendor, "storeName" | "tagline" | "description" | "city" | "phone">
+    >,
+    logoFile?: File | null
   ) => {
-    setVendors((prev) =>
-      prev.map((v) => (v.id === vendorId ? { ...v, ...updates } : v))
-    );
-    notify("Storefront profile saved!", "success");
+    let logoKey: string | undefined;
+    if (logoFile) {
+      const uploaded = await uploadFileToR2(logoFile, "vendors", vendorId);
+      logoKey = uploaded.key;
+    }
+
+    const payload: Record<string, unknown> = {};
+    if (updates.storeName !== undefined) payload.store_name = updates.storeName;
+    if (updates.tagline !== undefined) payload.tagline = updates.tagline;
+    if (updates.description !== undefined) payload.description = updates.description;
+    if (updates.city !== undefined) payload.city = updates.city;
+    if (updates.phone !== undefined) payload.phone = updates.phone;
+    if (logoKey) payload.logo_r2_key = logoKey;
+
+    const { error } = await supabase
+      .from("vendors")
+      .update(payload)
+      .eq("id", vendorId);
+
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify("Store profile updated!", "success");
   };
 
-  // Admin Actions
-  const updateVendorStatus = (
+  // ================= LIVE ADMIN ACTIONS =================
+  const updateVendorStatus = async (
     vendorId: string,
     status: VendorStatus,
     verified?: boolean
   ) => {
-    setVendors((prev) =>
-      prev.map((v) =>
-        v.id === vendorId
-          ? { ...v, status, verified: verified !== undefined ? verified : status === "approved" }
-          : v
-      )
-    );
-    notify(`Vendor status changed to ${status.toUpperCase()}`, "success");
+    const { error } = await supabase
+      .from("vendors")
+      .update({
+        status,
+        verified: verified !== undefined ? verified : status === "approved",
+      })
+      .eq("id", vendorId);
+
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+
+    // Also upgrade vendor owner's profile role to 'vendor' if not admin
+    if (status === "approved") {
+      const targetVendor = vendors.find((v) => v.id === vendorId);
+      if (targetVendor?.ownerId) {
+        await supabase
+          .from("profiles")
+          .update({ role: "vendor" })
+          .eq("id", targetVendor.ownerId)
+          .neq("role", "admin");
+      }
+    }
+
+    await refreshData();
+    notify(`Vendor updated to ${status.toUpperCase()}`, "success");
   };
 
-  const updateVendorCommission = (vendorId: string, commissionRate: number) => {
-    setVendors((prev) =>
-      prev.map((v) => (v.id === vendorId ? { ...v, commissionRate } : v))
-    );
-    notify(`Updated commission rate to ${commissionRate}%`, "info");
+  const updateVendorCommission = async (
+    vendorId: string,
+    commissionRate: number
+  ) => {
+    const { error } = await supabase
+      .from("vendors")
+      .update({ commission_rate: commissionRate })
+      .eq("id", vendorId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify(`Commission rate set to ${commissionRate}%`, "info");
   };
 
-  const moderateProduct = (productId: string, status: ProductStatus) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, status } : p))
-    );
-    notify(`Product marked as ${status.toUpperCase()}`, "success");
+  const moderateProduct = async (productId: string, status: ProductStatus) => {
+    const { error } = await supabase
+      .from("products")
+      .update({ status })
+      .eq("id", productId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify(`Product marked ${status.toUpperCase()}`, "success");
   };
 
-  const toggleProductFlashDeal = (productId: string) => {
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === productId
-          ? {
-              ...p,
-              isFlashDeal: !p.isFlashDeal,
-              flashClaimedPercent: !p.isFlashDeal ? p.flashClaimedPercent || 45 : undefined,
-            }
-          : p
-      )
-    );
-    notify("Flash deal spotlight updated!", "info");
+  const toggleProductFlashDeal = async (productId: string) => {
+    const product = products.find((p) => p.id === productId);
+    if (!product) return;
+    const { error } = await supabase
+      .from("products")
+      .update({
+        is_flash_deal: !product.isFlashDeal,
+        flash_claimed_percent: !product.isFlashDeal
+          ? product.flashClaimedPercent || 25
+          : 0,
+      })
+      .eq("id", productId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify("Flash Deal spotlight updated!", "info");
   };
 
-  const verifyOrderPayment = (orderId: string) => {
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: "paid" } : o))
-    );
-    notify("Bank transfer payment verified & marked PAID!", "success");
+  const verifyOrderPayment = async (orderId: string) => {
+    const { error } = await supabase
+      .from("orders")
+      .update({ payment_status: "paid" })
+      .eq("id", orderId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify("Payment verified & marked PAID!", "success");
   };
 
-  const updatePayoutStatus = (payoutId: string, status: PayoutStatus) => {
-    setPayouts((prev) =>
-      prev.map((p) =>
-        p.id === payoutId
-          ? {
-              ...p,
-              status,
-              paidAt: status === "paid" ? new Date().toISOString().slice(0, 10) : p.paidAt,
-            }
-          : p
-      )
-    );
-    notify(`Payout updated to ${status.toUpperCase()}`, "success");
+  const updatePayoutStatus = async (payoutId: string, status: PayoutStatus) => {
+    const { error } = await supabase
+      .from("payouts")
+      .update({
+        status,
+        paid_at: status === "paid" ? new Date().toISOString() : null,
+      })
+      .eq("id", payoutId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify(`Payout marked ${status.toUpperCase()}`, "success");
   };
 
-  const updatePlatformSettings = (updates: Partial<PlatformSettings>) => {
-    setSettings((prev) => ({ ...prev, ...updates }));
-    notify("Platform storefront settings saved live!", "success");
-  };
+  const updatePlatformSettings = async (updates: Partial<PlatformSettings>) => {
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (updates.announcementText !== undefined)
+      payload.announcement_text = updates.announcementText;
+    if (updates.freeShippingThreshold !== undefined)
+      payload.free_shipping_threshold = updates.freeShippingThreshold;
+    if (updates.defaultCommissionRate !== undefined)
+      payload.default_commission_rate = updates.defaultCommissionRate;
+    if (updates.heroTitleLine1 !== undefined)
+      payload.hero_title_line_1 = updates.heroTitleLine1;
+    if (updates.heroTitleLine2 !== undefined)
+      payload.hero_title_line_2 = updates.heroTitleLine2;
+    if (updates.heroSubtitle !== undefined)
+      payload.hero_subtitle = updates.heroSubtitle;
 
-  const resetDemoData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    setSettings(INITIAL_SETTINGS);
-    setVendors(INITIAL_VENDORS);
-    setProducts(INITIAL_PRODUCTS);
-    setOrders(INITIAL_ORDERS);
-    setPayouts(INITIAL_PAYOUTS);
-    setReviews(INITIAL_REVIEWS);
-    setCart([
-      { productId: "prd-1", vendorId: "vnd-pulseaudio", quantity: 1, selectedVariant: "Pearl White" },
-    ]);
-    notify("Demo marketplace data reset to defaults", "info");
+    const { error } = await supabase
+      .from("platform_settings")
+      .update(payload)
+      .eq("id", 1);
+
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    await refreshData();
+    notify("Live storefront settings updated in Supabase!", "success");
   };
 
   return (
     <MarketplaceContext.Provider
       value={{
-        isSupabaseLive: isSupabaseConfigured,
-        hydrated,
+        loading,
+        authLoading,
         toasts,
         notify,
+        refreshData,
         currentUser,
-        switchDemoRole,
-        signInDemoOrSupabase,
-        applyAsVendor,
+        signUp,
+        signIn,
+        signOut,
         settings,
         categories,
         vendors,
@@ -797,6 +1348,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         toggleFollowVendor,
         placeOrder,
         addReview,
+        applyAsVendor,
         addVendorProduct,
         updateProductStockOrPrice,
         deleteProduct,
@@ -810,7 +1362,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         verifyOrderPayment,
         updatePayoutStatus,
         updatePlatformSettings,
-        resetDemoData,
       }}
     >
       {children}

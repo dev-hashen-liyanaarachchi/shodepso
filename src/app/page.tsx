@@ -9,7 +9,9 @@ import {
   Headphones,
   Home,
   Laptop,
+  Loader2,
   Package,
+  Plus,
   Shirt,
   Smartphone,
   Sparkles,
@@ -41,7 +43,7 @@ const CATEGORY_ICON_MAP: Record<
 };
 
 export default function HomePage() {
-  const { categories, products } = useMarketplace();
+  const { categories, products, loading } = useMarketplace();
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [mood, setMood] = useState<HeroMoodFilter>("all");
 
@@ -69,12 +71,12 @@ export default function HomePage() {
 
   return (
     <StoreShell>
-      {/* 1. Compact Spatial Hero with Interactive 3D Spring Card Deck & Kinetic Marquee */}
+      {/* 1. Compact Spatial Hero */}
       <BentoHero activeMood={mood} onMoodSelect={handleMoodChange} />
 
-      {/* 2. Sleek Floating Category Capsule Rail (Compact — brings products right above the fold!) */}
+      {/* 2. Floating Category Capsule Rail */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-2">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
+        <div className="flex items-center gap-2 overflow-x-auto pb-2">
           <button
             type="button"
             onClick={() => {
@@ -123,7 +125,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 3. Live Filtered Marketplace Grid (Immediately visible!) */}
+      {/* 3. Live Supabase Marketplace Grid */}
       <section
         id="marketplace-grid"
         className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 scroll-mt-24"
@@ -139,7 +141,7 @@ export default function HomePage() {
                   ? "Smart Value Picks"
                   : mood === "toprated"
                   ? "Highest Rated 4.8+"
-                  : "Curated Multi-Vendor Feed"}
+                  : "Live Multi-Vendor Catalog"}
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-[#091322] tracking-tight mt-0.5">
@@ -164,7 +166,41 @@ export default function HomePage() {
           </Link>
         </div>
 
-        {filteredProducts.length === 0 ? (
+        {loading ? (
+          <div className="rounded-3xl bg-white border border-slate-200 p-14 text-center flex flex-col items-center gap-3">
+            <Loader2 className="w-7 h-7 text-[#22A8E3] animate-spin" />
+            <p className="text-xs font-bold text-slate-500">
+              Loading live products from Supabase...
+            </p>
+          </div>
+        ) : activeProducts.length === 0 ? (
+          <div className="rounded-3xl bg-white border border-[#22A8E3]/25 p-10 text-center space-y-3 shadow-sm">
+            <div className="w-12 h-12 rounded-2xl bg-[#EFF8FD] text-[#22A8E3] flex items-center justify-center mx-auto">
+              <Package className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-extrabold text-[#091322]">
+              Your Live Database is Ready!
+            </h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              No products have been published yet. Sign in, open a Seller Store,
+              and add your first product with Cloudflare R2 image uploads!
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+              <Link
+                href="/auth?tab=seller"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold"
+              >
+                <Plus className="w-3.5 h-3.5" /> Open Store &amp; Add Products
+              </Link>
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#091322] text-white text-xs font-bold"
+              >
+                Super Admin Console
+              </Link>
+            </div>
+          </div>
+        ) : filteredProducts.length === 0 ? (
           <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center">
             <p className="text-sm font-extrabold text-[#091322]">
               No items in this filter right now
@@ -177,7 +213,7 @@ export default function HomePage() {
               }}
               className="mt-3 px-4 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-bold cursor-pointer"
             >
-              Show All Trending
+              Show All Products
             </button>
           </div>
         ) : (
@@ -193,13 +229,13 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* 4. Signature "Stage-Zero" Interactive Live Product Showcase */}
+      {/* 4. Interactive Live Stage (renders automatically once products exist) */}
       <StageZeroShowcase />
 
       {/* 5. Radial Trust-Ring Vendor Pods */}
       <VendorTrustPods />
 
-      {/* 6. Compact Futuristic Seller Network Launch Strip */}
+      {/* 6. Seller Network Launch Strip */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-2">
         <div className="relative overflow-hidden rounded-[28px] bg-white border border-[#22A8E3]/30 p-6 sm:p-8 shadow-lg shadow-[#22A8E3]/5 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="flex items-start gap-4 max-w-xl">
@@ -214,7 +250,8 @@ export default function HomePage() {
                 Launch Your Verified Store in Minutes
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                Zero setup fees, real-time analytics, split-cart fulfillment, and fast Sri Lankan bank payouts.
+                Zero setup fees, real-time analytics, split-cart fulfillment, and
+                fast Sri Lankan bank payouts.
               </p>
             </div>
           </div>
@@ -230,7 +267,7 @@ export default function HomePage() {
               href="/seller"
               className="px-5 py-3 rounded-xl bg-[#091322] hover:bg-[#13243F] text-white text-xs font-bold transition-colors"
             >
-              Try Seller Center →
+              Seller Center →
             </Link>
           </div>
         </div>

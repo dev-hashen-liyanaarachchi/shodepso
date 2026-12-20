@@ -14,6 +14,7 @@ export type VendorStatus = "approved" | "pending" | "suspended";
 
 export interface Vendor {
   id: string;
+  ownerId?: string | null;
   storeName: string;
   slug: string;
   tagline: string;
@@ -22,14 +23,16 @@ export interface Vendor {
   email: string;
   phone: string;
   city: string;
+  logoR2Key?: string | null;
+  logoUrl?: string | null;
   status: VendorStatus;
   verified: boolean;
-  commissionRate: number; // percentage e.g. 8
+  commissionRate: number;
   rating: number;
   reviewCount: number;
   followers: number;
-  responseRate: number; // %
-  shipOnTime: number; // %
+  responseRate: number;
+  shipOnTime: number;
   joinedAt: string;
   accentInitials: string;
   totalSales: number;
@@ -46,7 +49,7 @@ export interface Category {
 }
 
 export interface ProductVariant {
-  name: string; // e.g. "Color" or "Storage"
+  name: string;
   options: string[];
 }
 
@@ -66,8 +69,11 @@ export interface Product {
   soldCount: number;
   rating: number;
   reviewCount: number;
+  /** Resolved public URLs (from Cloudflare R2 keys stored in Supabase) */
   images: string[];
-  badge?: "Best Seller" | "New" | "Top Rated" | "Flash Deal" | "Verified";
+  /** Raw R2 object keys stored in Supabase */
+  imageKeys: string[];
+  badge?: "Best Seller" | "New" | "Top Rated" | "Flash Deal" | "Verified" | string;
   isFlashDeal?: boolean;
   flashClaimedPercent?: number;
   freeShipping?: boolean;
@@ -114,7 +120,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderNumber: string;
-  customerId: string;
+  customerId?: string | null;
   customerName: string;
   customerEmail: string;
   customerPhone: string;
@@ -126,7 +132,8 @@ export interface Order {
   };
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
-  bankSlipName?: string;
+  bankSlipR2Key?: string | null;
+  bankSlipUrl?: string | null;
   subtotal: number;
   shippingFee: number;
   total: number;
@@ -146,7 +153,7 @@ export interface PayoutRequest {
   accountHolder: string;
   status: PayoutStatus;
   requestedAt: string;
-  paidAt?: string;
+  paidAt?: string | null;
 }
 
 export interface ProductReview {

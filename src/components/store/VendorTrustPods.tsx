@@ -5,14 +5,11 @@ import Link from "next/link";
 import { ArrowRight, BadgeCheck, MapPin, Star } from "lucide-react";
 import { useMarketplace } from "@/context/MarketplaceContext";
 
-/**
- * Unique "Trust-Ring" Vendor Pods:
- * Displays an animated-style SVG radial progress ring in Electric Cyan
- * representing each verified seller's On-Time Dispatch Trust Score.
- */
 export function VendorTrustPods() {
   const { vendors, products } = useMarketplace();
   const approvedVendors = vendors.filter((v) => v.status === "approved");
+
+  if (approvedVendors.length === 0) return null;
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -50,7 +47,6 @@ export function VendorTrustPods() {
               className="group relative rounded-[26px] bg-white border border-slate-200/80 hover:border-[#22A8E3] p-5 shadow-xs hover:shadow-xl hover:shadow-[#22A8E3]/10 transition-all flex flex-col justify-between overflow-hidden"
             >
               <div className="flex items-center justify-between gap-3">
-                {/* Radial Cyan Trust Ring around Store Avatar */}
                 <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
                   <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
                     <circle
@@ -73,9 +69,17 @@ export function VendorTrustPods() {
                       fill="none"
                     />
                   </svg>
-                  <div className="absolute inset-2 rounded-full bg-[#091322] group-hover:bg-[#22A8E3] text-[#38BDF8] group-hover:text-white flex items-center justify-center text-xs font-extrabold transition-colors">
-                    {vendor.accentInitials}
-                  </div>
+                  {vendor.logoUrl ? (
+                    <img
+                      src={vendor.logoUrl}
+                      alt={vendor.storeName}
+                      className="absolute inset-2 w-10 h-10 rounded-full object-cover bg-white"
+                    />
+                  ) : (
+                    <div className="absolute inset-2 rounded-full bg-[#091322] group-hover:bg-[#22A8E3] text-[#38BDF8] group-hover:text-white flex items-center justify-center text-xs font-extrabold transition-colors">
+                      {vendor.accentInitials}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex-1 min-w-0">
@@ -105,7 +109,6 @@ export function VendorTrustPods() {
                 {vendor.tagline}
               </p>
 
-              {/* Mini Product Thumbnail Strip inside Pod */}
               <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between">
                 <div className="flex -space-x-2">
                   {vendorItems.slice(0, 3).map((item) => (

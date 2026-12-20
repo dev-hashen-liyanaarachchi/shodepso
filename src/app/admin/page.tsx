@@ -1,17 +1,21 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
   BadgeCheck,
   BarChart3,
   CheckCircle2,
+  Copy,
   Database,
   DollarSign,
+  ExternalLink,
   LayoutDashboard,
+  Loader2,
+  Lock,
   Package,
-  RotateCcw,
+  RefreshCw,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -35,7 +39,6 @@ import {
 } from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { useMarketplace } from "@/context/MarketplaceContext";
-import { ANALYTICS_SERIES } from "@/data/seedData";
 import { cn, formatLKR } from "@/lib/utils";
 
 type AdminTab =
@@ -48,7 +51,8 @@ type AdminTab =
 
 export default function AdminPanelPage() {
   const {
-    isSupabaseLive,
+    authLoading,
+    currentUser,
     settings,
     vendors,
     products,
@@ -56,6 +60,8 @@ export default function AdminPanelPage() {
     payouts,
     categories,
     getVendorById,
+    refreshData,
+    notify,
     updateVendorStatus,
     updateVendorCommission,
     moderateProduct,
@@ -63,7 +69,6 @@ export default function AdminPanelPage() {
     verifyOrderPayment,
     updatePayoutStatus,
     updatePlatformSettings,
-    resetDemoData,
   } = useMarketplace();
 
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
@@ -79,6 +84,15 @@ export default function AdminPanelPage() {
   const [hero1, setHero1] = useState(settings.heroTitleLine1);
   const [hero2, setHero2] = useState(settings.heroTitleLine2);
   const [heroSub, setHeroSub] = useState(settings.heroSubtitle);
+
+  useEffect(() => {
+    setAnnouncement(settings.announcementText);
+    setFreeThreshold(String(settings.freeShippingThreshold));
+    setDefaultComm(String(settings.defaultCommissionRate));
+    setHero1(settings.heroTitleLine1);
+    setHero2(settings.heroTitleLine2);
+    setHeroSub(settings.heroSubtitle);
+  }, [settings]);
 
   const pendingVendors = vendors.filter((v) => v.status === "pending");
   const approvedVendors = vendors.filter((v) => v.status === "approved");
@@ -102,19 +116,29 @@ export default function AdminPanelPage() {
     [orders]
   );
 
+  // Live GMV chart computed from real Supabase orders
+  const liveGmvSeries = useMemo(() => {
+    const map = new Map<string, number>();
+    orders.forEach((o) => {
+      const dateKey = String(o.createdAt || "").slice(0, 10) || "Today";
+      map.set(dateKey, (map.get(dateKey) || 0) + o.total);
+    });
+    if (map.size === 0) return [{ date: "No orders yet", gmv: 0 }];
+    return Array.from(map.entries())
+      .reverse()
+      .map(([date, gmv]) => ({ date, gmv }));
+  }, [orders]);
+
   const categoryChartData = useMemo(() => {
     return categories.slice(0, 6).map((c) => ({
       name: c.name.split(" ")[0],
       products: products.filter((p) => p.categorySlug === c.slug).length,
-      sold: products
-        .filter((p) => p.categorySlug === c.slug)
-        .reduce((s, p) => s + p.soldCount, 0),
     }));
   }, [categories, products]);
 
-  const handleSaveCMS = (e: React.FormEvent) => {
+  const handleSaveCMS = async (e: React.FormEvent) => {
     e.preventDefault();
-    updatePlatformSettings({
+    await updatePlatformSettings({
       announcementText: announcement,
       freeShippingThreshold: Number(freeThreshold) || 5000,
       defaultCommissionRate: Number(defaultComm) || 8,
@@ -123,6 +147,102 @@ export default function AdminPanelPage() {
       heroSubtitle: heroSub,
     });
   };
+
+  // ================= REAL SUPER ADMIN GUARD =================
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#F4FAFE] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-[#22A8E3] animate-spin" />
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-[#F4FAFE] flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-[32px] bg-white border border-[#22A8E3]/25 p-8 text-center shadow-xl space-y-4">
+          <ShodepsoLogo size="md" className="mx-auto" />
+          <div className="w-12 h-12 rounded-2xl bg-[#091322] text-[#38BDF8] flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h1 className="text-xl font-extrabold text-[#091322]">
+            Super Admin Sign-In Required
+          </h1>
+          <p className="text-xs text-slate-500">
+            Sign in with your Supabase Admin account to manage vendors, products,
+            orders, payouts, and storefront CMS.
+          </p>
+          <Link
+            href="/auth"
+            className="inline-block px-6 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold"
+          >
+            Sign In
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (currentUser.role !== "admin") {
+    const promoteSql = `update public.profiles set role = 'admin' where email = '${currentUser.email}';`;
+    return (
+      <div className="min-h-screen bg-[#F4FAFE] flex items-center justify-center p-4">
+        <div className="max-w-lg w-full rounded-[32px] bg-white border border-[#22A8E3]/25 p-8 shadow-xl space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#091322] text-[#38BDF8] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-lg font-extrabold text-[#091322]">
+                Admin Role Required
+              </h1>
+              <p className="text-xs text-slate-500">
+                Signed in as <strong>{currentUser.email}</strong> (role:{" "}
+                <span className="uppercase font-bold">{currentUser.role}</span>)
+              </p>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-600 leading-relaxed">
+            To grant Super Admin access to your own account, run this 1-line SQL
+            query inside <strong>Supabase Dashboard → SQL Editor</strong>, then
+            refresh this page:
+          </p>
+
+          <div className="rounded-2xl bg-[#091322] text-[#38BDF8] p-4 text-xs font-mono flex items-center justify-between gap-2 overflow-x-auto">
+            <code className="break-all">{promoteSql}</code>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(promoteSql);
+                notify("SQL copied! Paste & run in Supabase SQL Editor.", "info");
+              }}
+              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white shrink-0 cursor-pointer"
+              aria-label="Copy SQL"
+            >
+              <Copy className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-5 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
+            >
+              I Ran It — Refresh
+            </button>
+            <Link
+              href="/"
+              className="px-5 py-2.5 rounded-xl bg-slate-100 text-[#091322] text-xs font-bold"
+            >
+              Back to Storefront
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const navItems: {
     id: AdminTab;
@@ -160,7 +280,7 @@ export default function AdminPanelPage() {
 
   return (
     <div className="min-h-screen bg-[#F4FAFE] flex flex-col lg:flex-row">
-      {/* Midnight Navy Super Admin Sidebar */}
+      {/* Sidebar */}
       <aside className="w-full lg:w-72 bg-[#091322] text-white flex flex-col justify-between shrink-0 border-r border-[#22A8E3]/25">
         <div>
           <div className="p-6 border-b border-white/10">
@@ -171,9 +291,9 @@ export default function AdminPanelPage() {
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#22A8E3]/20 text-[#38BDF8] text-[10px] font-extrabold uppercase tracking-wider">
                 <ShieldCheck className="w-3 h-3" /> Super Admin
               </span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400">
-                <Database className="w-3 h-3 text-[#38BDF8]" />
-                {isSupabaseLive ? "Supabase" : "Demo DB"}
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400">
+                <Database className="w-3 h-3" />
+                Live DB + R2
               </span>
             </div>
           </div>
@@ -236,7 +356,7 @@ export default function AdminPanelPage() {
         </div>
       </aside>
 
-      {/* Main Console Area */}
+      {/* Main Content */}
       <main className="flex-1 p-5 sm:p-8 overflow-y-auto">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
           <div>
@@ -244,45 +364,45 @@ export default function AdminPanelPage() {
               SHODEPSO Command Console
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Multi-Vendor Marketplace Governance • Commission Engine • Real-Time CMS
+              100% Live Supabase PostgreSQL • Cloudflare R2 Storage
             </p>
           </div>
           <button
             type="button"
-            onClick={resetDemoData}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#22A8E3] text-xs font-bold text-slate-600 hover:text-[#091322] cursor-pointer w-fit"
+            onClick={() => void refreshData()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#22A8E3] text-xs font-bold text-[#091322] cursor-pointer w-fit"
           >
-            <RotateCcw className="w-3.5 h-3.5" /> Reset Demo Data
+            <RefreshCw className="w-3.5 h-3.5 text-[#22A8E3]" /> Sync Live Data
           </button>
         </div>
 
-        {/* 1. OVERVIEW TAB */}
+        {/* 1. OVERVIEW */}
         {activeTab === "overview" && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {[
                 {
-                  label: "Monthly Platform GMV",
-                  value: formatLKR(4280000 + totalOrdersGMV),
-                  sub: "+22.6% MoM Growth",
+                  label: "Total Platform GMV",
+                  value: formatLKR(totalOrdersGMV),
+                  sub: `${orders.length} live order(s)`,
                   icon: DollarSign,
                 },
                 {
                   label: "Commission Revenue",
-                  value: formatLKR(342400 + totalCommission),
-                  sub: `Avg ${settings.defaultCommissionRate}% Take Rate`,
+                  value: formatLKR(totalCommission),
+                  sub: `Default ${settings.defaultCommissionRate}% Rate`,
                   icon: BarChart3,
                 },
                 {
-                  label: "Active Verified Vendors",
+                  label: "Verified Vendors",
                   value: String(approvedVendors.length),
-                  sub: `${pendingVendors.length} pending KYC approval`,
+                  sub: `${pendingVendors.length} pending KYC`,
                   icon: Store,
                 },
                 {
-                  label: "Marketplace Listings",
+                  label: "Live Products",
                   value: String(products.length),
-                  sub: `${pendingProducts.length} awaiting moderation`,
+                  sub: `${pendingProducts.length} awaiting review`,
                   icon: Package,
                 },
               ].map((kpi) => {
@@ -312,17 +432,13 @@ export default function AdminPanelPage() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* GMV & Commission Growth Chart */}
               <div className="lg:col-span-7 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm">
-                <h2 className="text-base font-extrabold text-[#091322] mb-1">
-                  Marketplace GMV Trajectory (LKR)
+                <h2 className="text-base font-extrabold text-[#091322] mb-5">
+                  Live Order GMV by Date (LKR)
                 </h2>
-                <p className="text-xs text-slate-500 mb-5">
-                  6-month multi-vendor sales &amp; platform commission growth
-                </p>
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={ANALYTICS_SERIES}>
+                    <AreaChart data={liveGmvSeries}>
                       <defs>
                         <linearGradient id="adminGmv" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="5%" stopColor="#22A8E3" stopOpacity={0.35} />
@@ -330,18 +446,10 @@ export default function AdminPanelPage() {
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                      <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#64748B" }} />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: "#64748B" }}
-                        tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`}
-                      />
+                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#64748B" }} />
+                      <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
                       <Tooltip
                         formatter={(val: number) => [formatLKR(val), "GMV"]}
-                        contentStyle={{
-                          borderRadius: "16px",
-                          borderColor: "#22A8E3",
-                          fontSize: "12px",
-                        }}
                       />
                       <Area
                         type="monotone"
@@ -355,28 +463,18 @@ export default function AdminPanelPage() {
                 </div>
               </div>
 
-              {/* Category Units Sold Chart */}
               <div className="lg:col-span-5 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm">
-                <h2 className="text-base font-extrabold text-[#091322] mb-1">
-                  Top Categories by Units Sold
+                <h2 className="text-base font-extrabold text-[#091322] mb-5">
+                  Products per Category
                 </h2>
-                <p className="text-xs text-slate-500 mb-5">
-                  Live catalog velocity across departments
-                </p>
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={categoryChartData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                       <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748B" }} />
-                      <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
-                      <Tooltip
-                        contentStyle={{
-                          borderRadius: "16px",
-                          borderColor: "#22A8E3",
-                          fontSize: "12px",
-                        }}
-                      />
-                      <Bar dataKey="sold" fill="#22A8E3" radius={[10, 10, 0, 0]} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748B" }} />
+                      <Tooltip />
+                      <Bar dataKey="products" fill="#22A8E3" radius={[10, 10, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -385,17 +483,16 @@ export default function AdminPanelPage() {
           </div>
         )}
 
-        {/* 2. VENDORS & KYC APPROVALS TAB */}
+        {/* 2. VENDORS */}
         {activeTab === "vendors" && (
           <div className="space-y-6">
-            {/* Pending Applications Queue */}
             <div className="rounded-3xl bg-white border border-[#22A8E3]/30 p-6 shadow-sm">
               <h2 className="text-base font-extrabold text-[#091322] mb-4">
                 Pending Seller KYC Applications ({pendingVendors.length})
               </h2>
               {pendingVendors.length === 0 ? (
                 <p className="text-xs text-slate-500">
-                  All seller applications have been reviewed!
+                  No pending seller applications right now.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -410,13 +507,16 @@ export default function AdminPanelPage() {
                             {v.storeName}
                           </h3>
                           <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase">
-                            Pending Review
+                            Pending
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 mt-1">
-                          Owner: <strong>{v.ownerName}</strong> • {v.city} • {v.email}
+                          Owner: <strong>{v.ownerName}</strong> • {v.city} •{" "}
+                          {v.email}
                         </p>
-                        <p className="text-xs text-slate-600 mt-2">{v.description}</p>
+                        <p className="text-xs text-slate-600 mt-2">
+                          {v.description}
+                        </p>
                       </div>
                       <div className="flex items-center gap-2">
                         <button
@@ -424,7 +524,7 @@ export default function AdminPanelPage() {
                           onClick={() => updateVendorStatus(v.id, "approved", true)}
                           className="flex-1 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Approve &amp; Verify
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Approve
                         </button>
                         <button
                           type="button"
@@ -440,7 +540,6 @@ export default function AdminPanelPage() {
               )}
             </div>
 
-            {/* All Vendors Directory & Commission Control */}
             <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-100">
                 <h2 className="text-base font-extrabold text-[#091322]">
@@ -461,32 +560,22 @@ export default function AdminPanelPage() {
                   <tbody className="divide-y divide-slate-100">
                     {vendors.map((v) => (
                       <tr key={v.id} className="hover:bg-[#F9FCFE]">
-                        <td className="px-6 py-3.5">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-xl bg-[#091322] text-[#38BDF8] flex items-center justify-center font-extrabold text-xs">
-                              {v.accentInitials}
-                            </div>
-                            <div>
-                              <p className="font-extrabold text-[#091322] inline-flex items-center gap-1">
-                                {v.storeName}
-                                {v.verified && (
-                                  <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
-                                )}
-                              </p>
-                              <p className="text-[11px] text-slate-400">{v.ownerName}</p>
-                            </div>
-                          </div>
+                        <td className="px-6 py-3.5 font-extrabold text-[#091322]">
+                          <span className="inline-flex items-center gap-1.5">
+                            {v.storeName}
+                            {v.verified && (
+                              <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                            )}
+                          </span>
                         </td>
-                        <td className="px-4 py-3.5 text-slate-600 font-semibold">
-                          {v.city}
-                        </td>
+                        <td className="px-4 py-3.5 text-slate-600">{v.city}</td>
                         <td className="px-4 py-3.5">
                           <select
                             value={v.commissionRate}
                             onChange={(e) =>
                               updateVendorCommission(v.id, Number(e.target.value))
                             }
-                            className="rounded-lg border border-slate-200 bg-[#F7FBFE] px-2 py-1 text-xs font-bold text-[#091322]"
+                            className="rounded-lg border border-slate-200 bg-[#F7FBFE] px-2 py-1 text-xs font-bold"
                           >
                             {[5, 6, 7, 8, 10, 12, 15].map((rate) => (
                               <option key={rate} value={rate}>
@@ -495,34 +584,27 @@ export default function AdminPanelPage() {
                             ))}
                           </select>
                         </td>
-                        <td className="px-4 py-3.5">
-                          <span
-                            className={cn(
-                              "px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase",
-                              v.status === "approved"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : v.status === "pending"
-                                ? "bg-amber-50 text-amber-700"
-                                : "bg-rose-50 text-rose-700"
-                            )}
-                          >
-                            {v.status}
-                          </span>
+                        <td className="px-4 py-3.5 uppercase text-[10px] font-extrabold">
+                          {v.status}
                         </td>
                         <td className="px-6 py-3.5 text-right">
                           {v.status === "approved" ? (
                             <button
                               type="button"
-                              onClick={() => updateVendorStatus(v.id, "suspended", false)}
-                              className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
+                              onClick={() =>
+                                updateVendorStatus(v.id, "suspended", false)
+                              }
+                              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
                             >
                               Suspend
                             </button>
                           ) : (
                             <button
                               type="button"
-                              onClick={() => updateVendorStatus(v.id, "approved", true)}
-                              className="px-3 py-1.5 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-[11px] font-bold cursor-pointer"
+                              onClick={() =>
+                                updateVendorStatus(v.id, "approved", true)
+                              }
+                              className="px-3 py-1.5 rounded-xl bg-[#091322] text-white text-[11px] font-bold cursor-pointer"
                             >
                               Approve
                             </button>
@@ -537,12 +619,12 @@ export default function AdminPanelPage() {
           </div>
         )}
 
-        {/* 3. PRODUCT MODERATION TAB */}
+        {/* 3. PRODUCTS */}
         {activeTab === "products" && (
           <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-slate-100">
               <h2 className="text-base font-extrabold text-[#091322]">
-                Catalog Moderation &amp; Flash Deal Curation ({products.length})
+                Catalog Moderation ({products.length})
               </h2>
             </div>
             <div className="overflow-x-auto">
@@ -554,7 +636,7 @@ export default function AdminPanelPage() {
                     <th className="px-4 py-3.5">Price</th>
                     <th className="px-4 py-3.5">Flash Deal</th>
                     <th className="px-4 py-3.5">Status</th>
-                    <th className="px-6 py-3.5 text-right">Moderation</th>
+                    <th className="px-6 py-3.5 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -574,10 +656,10 @@ export default function AdminPanelPage() {
                             </span>
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 text-slate-600 font-semibold">
+                        <td className="px-4 py-3.5 text-slate-600">
                           {vendor?.storeName}
                         </td>
-                        <td className="px-4 py-3.5 font-extrabold text-[#091322] tabular-nums">
+                        <td className="px-4 py-3.5 font-extrabold tabular-nums">
                           {formatLKR(p.price)}
                         </td>
                         <td className="px-4 py-3.5">
@@ -588,26 +670,15 @@ export default function AdminPanelPage() {
                               "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold cursor-pointer",
                               p.isFlashDeal
                                 ? "bg-[#22A8E3] text-white"
-                                : "bg-slate-100 text-slate-500 hover:bg-[#EFF8FD]"
+                                : "bg-slate-100 text-slate-500"
                             )}
                           >
                             <Zap className="w-3 h-3" />
                             {p.isFlashDeal ? "Live Flash" : "Make Flash"}
                           </button>
                         </td>
-                        <td className="px-4 py-3.5">
-                          <span
-                            className={cn(
-                              "px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase",
-                              p.status === "active"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : p.status === "pending"
-                                ? "bg-amber-50 text-amber-700"
-                                : "bg-rose-50 text-rose-700"
-                            )}
-                          >
-                            {p.status}
-                          </span>
+                        <td className="px-4 py-3.5 uppercase text-[10px] font-extrabold">
+                          {p.status}
                         </td>
                         <td className="px-6 py-3.5 text-right space-x-2">
                           {p.status !== "active" && (
@@ -638,125 +709,124 @@ export default function AdminPanelPage() {
           </div>
         )}
 
-        {/* 4. ORDERS & BANK VERIFICATION TAB */}
+        {/* 4. ORDERS & R2 BANK SLIPS */}
         {activeTab === "orders" && (
           <div className="space-y-4">
             <h2 className="text-base font-extrabold text-[#091322]">
-              Platform Orders &amp; Escrow Payment Oversight ({orders.length})
+              Orders &amp; Escrow Payment Verification ({orders.length})
             </h2>
-            {orders.map((order) => (
-              <div
-                key={order.id}
-                className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-extrabold text-[#091322]">
-                      {order.orderNumber}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      • {order.customerName} ({order.shippingAddress.district})
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
-                      {order.paymentMethod.replace("_", " ")}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1">
-                    {order.items.length} vendor item(s) • Total:{" "}
-                    <strong className="text-[#091322]">{formatLKR(order.total)}</strong>
-                    {order.bankSlipName && (
-                      <span className="ml-2 text-[#0E89C2] font-semibold">
-                        Slip: {order.bankSlipName}
-                      </span>
-                    )}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <span
-                    className={cn(
-                      "px-3 py-1 rounded-full text-[11px] font-extrabold uppercase",
-                      order.paymentStatus === "paid"
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-amber-50 text-amber-700"
-                    )}
-                  >
-                    {order.paymentStatus.replace("_", " ")}
-                  </span>
-                  {order.paymentStatus !== "paid" && (
-                    <button
-                      type="button"
-                      onClick={() => verifyOrderPayment(order.id)}
-                      className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold cursor-pointer"
-                    >
-                      Verify &amp; Mark Paid
-                    </button>
-                  )}
-                </div>
+            {orders.length === 0 ? (
+              <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center text-xs text-slate-500">
+                No orders placed yet.
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* 5. PAYOUTS & FINANCE TAB */}
-        {activeTab === "payouts" && (
-          <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100">
-              <h2 className="text-base font-extrabold text-[#091322]">
-                Vendor Bank Payout Requests ({payouts.length})
-              </h2>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {payouts.map((pay) => (
+            ) : (
+              orders.map((order) => (
                 <div
-                  key={pay.id}
-                  className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#F9FCFE]"
+                  key={order.id}
+                  className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div>
-                    <p className="text-sm font-extrabold text-[#091322]">
-                      {pay.vendorName} —{" "}
-                      <span className="text-[#0E89C2] tabular-nums">
-                        {formatLKR(pay.amount)}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-extrabold text-[#091322]">
+                        {order.orderNumber}
                       </span>
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {pay.bankName} • Acc: {pay.accountNumber} ({pay.accountHolder})
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      Requested: {pay.requestedAt}
-                      {pay.paidAt && ` • Disbursed: ${pay.paidAt}`}
+                      <span className="text-xs text-slate-500">
+                        • {order.customerName} ({order.shippingAddress.district})
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
+                        {order.paymentMethod.replace("_", " ")}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {order.items.length} item(s) • Total:{" "}
+                      <strong className="text-[#091322]">
+                        {formatLKR(order.total)}
+                      </strong>
+                      {order.bankSlipUrl && (
+                        <a
+                          href={order.bankSlipUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ml-3 inline-flex items-center gap-1 text-[#0E89C2] font-bold hover:underline"
+                        >
+                          View R2 Bank Slip <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={cn(
-                        "px-3 py-1 rounded-full text-[10px] font-extrabold uppercase",
-                        pay.status === "paid"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : pay.status === "processing"
-                          ? "bg-[#EFF8FD] text-[#0E89C2]"
-                          : "bg-amber-50 text-amber-700"
-                      )}
-                    >
-                      {pay.status}
+
+                  <div className="flex items-center gap-3">
+                    <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[11px] font-extrabold uppercase">
+                      {order.paymentStatus.replace("_", " ")}
                     </span>
-                    {pay.status !== "paid" && (
+                    {order.paymentStatus !== "paid" && (
                       <button
                         type="button"
-                        onClick={() => updatePayoutStatus(pay.id, "paid")}
-                        className="px-4 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
+                        onClick={() => verifyOrderPayment(order.id)}
+                        className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold cursor-pointer"
                       >
-                        Approve &amp; Mark Paid
+                        Verify &amp; Mark Paid
                       </button>
                     )}
                   </div>
                 </div>
-              ))}
-            </div>
+              ))
+            )}
           </div>
         )}
 
-        {/* 6. LIVE STOREFRONT CMS TAB */}
+        {/* 5. PAYOUTS */}
+        {activeTab === "payouts" && (
+          <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100">
+              <h2 className="text-base font-extrabold text-[#091322]">
+                Vendor Payout Requests ({payouts.length})
+              </h2>
+            </div>
+            {payouts.length === 0 ? (
+              <div className="p-10 text-center text-xs text-slate-500">
+                No payout requests yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {payouts.map((pay) => (
+                  <div
+                    key={pay.id}
+                    className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div>
+                      <p className="text-sm font-extrabold text-[#091322]">
+                        {pay.vendorName} —{" "}
+                        <span className="text-[#0E89C2] tabular-nums">
+                          {formatLKR(pay.amount)}
+                        </span>
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {pay.bankName} • {pay.accountNumber} ({pay.accountHolder})
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
+                        {pay.status}
+                      </span>
+                      {pay.status !== "paid" && (
+                        <button
+                          type="button"
+                          onClick={() => updatePayoutStatus(pay.id, "paid")}
+                          className="px-4 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
+                        >
+                          Mark Paid
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 6. LIVE STOREFRONT CMS */}
         {activeTab === "cms" && (
           <form
             onSubmit={handleSaveCMS}
@@ -766,17 +836,17 @@ export default function AdminPanelPage() {
               <Settings className="w-5 h-5 text-[#22A8E3]" />
               <div>
                 <h2 className="text-base font-extrabold text-[#091322]">
-                  Live Storefront CMS &amp; Platform Rules
+                  Live Storefront CMS (Saved in Supabase)
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Changes publish immediately to the homepage hero &amp; top utility bar
+                  Changes update shodepso.com for all visitors immediately
                 </p>
               </div>
             </div>
 
             <div>
               <label className="text-xs font-bold text-slate-600 block mb-1">
-                Top Utility Announcement Bar
+                Announcement Bar
               </label>
               <input
                 value={announcement}
@@ -799,7 +869,7 @@ export default function AdminPanelPage() {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Default Seller Commission (%)
+                  Default Commission (%)
                 </label>
                 <input
                   type="number"
@@ -810,7 +880,7 @@ export default function AdminPanelPage() {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Hero Headline Line 1
+                  Hero Line 1
                 </label>
                 <input
                   value={hero1}
@@ -820,7 +890,7 @@ export default function AdminPanelPage() {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Hero Headline Line 2 (Cyan Gradient)
+                  Hero Line 2 (Cyan)
                 </label>
                 <input
                   value={hero2}
@@ -846,7 +916,7 @@ export default function AdminPanelPage() {
               type="submit"
               className="px-6 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold shadow-lg shadow-[#22A8E3]/25 cursor-pointer"
             >
-              Publish Storefront Changes Live
+              Save Changes to Supabase
             </button>
           </form>
         )}
