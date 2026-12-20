@@ -1,0 +1,470 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  BadgeCheck,
+  Banknote,
+  Building2,
+  CheckCircle2,
+  CreditCard,
+  Lock,
+  Package,
+  ShieldCheck,
+  Truck,
+  Upload,
+} from "lucide-react";
+import { StoreShell } from "@/components/layout/StoreShell";
+import { useMarketplace } from "@/context/MarketplaceContext";
+import { Order, PaymentMethod } from "@/types/marketplace";
+import { cn, formatLKR, SRI_LANKA_DISTRICTS } from "@/lib/utils";
+
+export default function CheckoutPage() {
+  const {
+    cart,
+    cartSubtotal,
+    currentUser,
+    settings,
+    getProductById,
+    getVendorById,
+    placeOrder,
+  } = useMarketplace();
+
+  const [customerName, setCustomerName] = useState(currentUser.name);
+  const [customerEmail, setCustomerEmail] = useState(currentUser.email);
+  const [customerPhone, setCustomerPhone] = useState(currentUser.phone);
+  const [street, setStreet] = useState("42/B Havelock Road");
+  const [city, setCity] = useState("Colombo 05");
+  const [district, setDistrict] = useState<string>("Colombo");
+  const [postalCode, setPostalCode] = useState("00500");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
+  const [bankSlipName, setBankSlipName] = useState("");
+  const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
+
+  const districtInfo =
+    SRI_LANKA_DISTRICTS.find((d) => d.name === district) || SRI_LANKA_DISTRICTS[0];
+  const qualifiesFree = cartSubtotal >= settings.freeShippingThreshold;
+  const shippingFee = cart.length === 0 || qualifiesFree ? 0 : districtInfo.fee;
+  const grandTotal = cartSubtotal + shippingFee;
+
+  // Group cart items by seller
+  const groupedByVendor = cart.reduce<Record<string, typeof cart>>((acc, item) => {
+    if (!acc[item.vendorId]) acc[item.vendorId] = [];
+    acc[item.vendorId].push(item);
+    return acc;
+  }, {});
+
+  const handlePlaceOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cart.length === 0) return;
+    const order = placeOrder({
+      customerName,
+      customerEmail,
+      customerPhone,
+      street,
+      city,
+      district,
+      postalCode,
+      paymentMethod,
+      bankSlipName: paymentMethod === "bank_transfer" ? bankSlipName || "transfer-slip.jpg" : undefined,
+      shippingFee,
+    });
+    setPlacedOrder(order);
+  };
+
+  if (placedOrder) {
+    return (
+      <StoreShell>
+        <div className="max-w-2xl mx-auto px-4 py-14">
+          <div className="rounded-[32px] bg-white border border-[#22A8E3]/30 p-8 sm:p-10 text-center shadow-xl">
+            <div className="w-16 h-16 rounded-3xl shodepso-cyan-gradient text-white flex items-center justify-center mx-auto mb-5 shadow-lg shadow-[#22A8E3]/30">
+              <CheckCircle2 className="w-9 h-9" />
+            </div>
+            <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-xs font-extrabold">
+              Order Confirmed
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#091322] mt-3">
+              Thank You, {placedOrder.customerName}!
+            </h1>
+            <p className="text-sm text-slate-500 mt-2">
+              Your multi-vendor order{" "}
+              <span className="font-extrabold text-[#091322]">
+                {placedOrder.orderNumber}
+              </span>{" "}
+              has been routed to the respective verified sellers for immediate dispatch.
+            </p>
+
+            <div className="mt-6 rounded-2xl bg-[#F7FBFE] border border-slate-200 p-4 text-left text-xs space-y-2">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Order Total</span>
+                <span className="font-extrabold text-[#091322] tabular-nums">
+                  {formatLKR(placedOrder.total)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Payment Method</span>
+                <span className="font-bold uppercase text-[#0E89C2]">
+                  {placedOrder.paymentMethod.replace("_", " ")}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Delivery To</span>
+                <span className="font-semibold text-[#091322]">
+                  {placedOrder.shippingAddress.city}, {placedOrder.shippingAddress.district}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/orders"
+                className="px-6 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold inline-flex items-center gap-2"
+              >
+                Track Live Order Status <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/shop"
+                className="px-6 py-3 rounded-2xl bg-[#EFF8FD] text-[#091322] text-xs font-bold"
+              >
+                Continue Shopping
+              </Link>
+            </div>
+          </div>
+        </div>
+      </StoreShell>
+    );
+  }
+
+  return (
+    <StoreShell>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="mb-7">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#091322]">
+            Secure Multi-Vendor Checkout
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Islandwide delivery with Cash on Delivery, Bank Transfer, or Card Payment
+          </p>
+        </div>
+
+        {cart.length === 0 ? (
+          <div className="rounded-3xl bg-white border border-slate-200 p-14 text-center">
+            <p className="text-base font-extrabold text-[#091322]">
+              Your checkout cart is empty
+            </p>
+            <Link
+              href="/shop"
+              className="mt-4 inline-flex items-center gap-2 px-6 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold"
+            >
+              Browse Marketplace
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Left Checkout Details (7 Cols) */}
+            <div className="lg:col-span-7 space-y-6">
+              {/* Shipping Information */}
+              <div className="rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-4">
+                <h2 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
+                  <Truck className="w-5 h-5 text-[#22A8E3]" />
+                  1. Islandwide Shipping Address
+                </h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      Full Name
+                    </label>
+                    <input
+                      required
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      Mobile Number (Courier SMS)
+                    </label>
+                    <input
+                      required
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      Email Address
+                    </label>
+                    <input
+                      required
+                      type="email"
+                      value={customerEmail}
+                      onChange={(e) => setCustomerEmail(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      Street Address / Apartment
+                    </label>
+                    <input
+                      required
+                      value={street}
+                      onChange={(e) => setStreet(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      City / Town
+                    </label>
+                    <input
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      District (ETA: {districtInfo.eta})
+                    </label>
+                    <select
+                      value={district}
+                      onChange={(e) => setDistrict(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                    >
+                      {SRI_LANKA_DISTRICTS.map((d) => (
+                        <option key={d.name} value={d.name}>
+                          {d.name} ({d.eta})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      Postal Code
+                    </label>
+                    <input
+                      value={postalCode}
+                      onChange={(e) => setPostalCode(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Payment Method */}
+              <div className="rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-4">
+                <h2 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
+                  <Lock className="w-5 h-5 text-[#22A8E3]" />
+                  2. Payment Method
+                </h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {[
+                    {
+                      id: "cod" as const,
+                      title: "Cash on Delivery",
+                      sub: "Pay courier at doorstep",
+                      icon: Banknote,
+                    },
+                    {
+                      id: "bank_transfer" as const,
+                      title: "Bank Transfer",
+                      sub: "Upload BOC / ComBank slip",
+                      icon: Building2,
+                    },
+                    {
+                      id: "card" as const,
+                      title: "Card / PayHere",
+                      sub: "Visa, Mastercard, LankaQR",
+                      icon: CreditCard,
+                    },
+                  ].map((method) => {
+                    const Icon = method.icon;
+                    const active = paymentMethod === method.id;
+                    return (
+                      <button
+                        key={method.id}
+                        type="button"
+                        onClick={() => setPaymentMethod(method.id)}
+                        className={cn(
+                          "p-4 rounded-2xl border-2 text-left transition-all cursor-pointer",
+                          active
+                            ? "border-[#22A8E3] bg-[#EFF8FD]"
+                            : "border-slate-200 hover:border-slate-300 bg-white"
+                        )}
+                      >
+                        <Icon
+                          className={cn(
+                            "w-5 h-5 mb-2",
+                            active ? "text-[#0E89C2]" : "text-slate-400"
+                          )}
+                        />
+                        <p className="text-xs font-extrabold text-[#091322]">
+                          {method.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{method.sub}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {paymentMethod === "bank_transfer" && (
+                  <div className="rounded-2xl bg-[#F7FBFE] border border-[#22A8E3]/25 p-4 space-y-3">
+                    <div className="text-xs space-y-1 text-slate-700">
+                      <p className="font-extrabold text-[#091322]">
+                        SHODEPSO Escrow Bank Account
+                      </p>
+                      <p>Commercial Bank of Ceylon — Kollupitiya Branch</p>
+                      <p>
+                        Account No: <span className="font-extrabold">1000849201</span> • Name:{" "}
+                        <span className="font-bold">SHODEPSO Marketplace (Pvt) Ltd</span>
+                      </p>
+                    </div>
+                    <label className="flex items-center justify-center gap-2 border-2 border-dashed border-[#22A8E3]/40 rounded-xl p-4 bg-white cursor-pointer hover:bg-[#EFF8FD] transition-colors">
+                      <Upload className="w-4 h-4 text-[#22A8E3]" />
+                      <span className="text-xs font-bold text-[#091322]">
+                        {bankSlipName || "Upload Transfer Receipt (JPG / PNG / PDF)"}
+                      </span>
+                      <input
+                        type="file"
+                        className="hidden"
+                        onChange={(e) =>
+                          setBankSlipName(e.target.files?.[0]?.name || "bank-slip.jpg")
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {paymentMethod === "card" && (
+                  <div className="rounded-2xl bg-[#091322] text-white p-4 space-y-3">
+                    <p className="text-xs font-bold text-[#38BDF8]">
+                      PayHere / Visa / Mastercard Sandbox Ready
+                    </p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <input
+                        placeholder="4532 •••• •••• 8910"
+                        defaultValue="4532 8810 4421 8910"
+                        className="col-span-2 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#38BDF8]"
+                      />
+                      <input
+                        placeholder="MM / YY"
+                        defaultValue="09 / 29"
+                        className="rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#38BDF8]"
+                      />
+                      <input
+                        placeholder="CVV"
+                        defaultValue="482"
+                        className="rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#38BDF8]"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right Multi-Vendor Split Summary (5 Cols) */}
+            <div className="lg:col-span-5">
+              <div className="sticky top-28 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-5">
+                <h2 className="text-base font-extrabold text-[#091322]">
+                  Order Summary ({Object.keys(groupedByVendor).length} Seller Packages)
+                </h2>
+
+                <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
+                  {Object.entries(groupedByVendor).map(([vendorId, items], idx) => {
+                    const vendor = getVendorById(vendorId);
+                    return (
+                      <div
+                        key={vendorId}
+                        className="rounded-2xl border border-slate-200 overflow-hidden"
+                      >
+                        <div className="px-3.5 py-2 bg-[#F7FBFE] border-b border-slate-100 flex items-center justify-between text-xs">
+                          <span className="font-bold text-[#091322] inline-flex items-center gap-1">
+                            <Package className="w-3.5 h-3.5 text-[#22A8E3]" />
+                            Pkg {idx + 1}: {vendor?.storeName}
+                            {vendor?.verified && (
+                              <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                            )}
+                          </span>
+                          <span className="text-[10px] text-slate-500">{districtInfo.eta}</span>
+                        </div>
+                        <div className="divide-y divide-slate-100">
+                          {items.map((item) => {
+                            const product = getProductById(item.productId);
+                            if (!product) return null;
+                            return (
+                              <div
+                                key={`${item.productId}-${item.selectedVariant}`}
+                                className="p-3 flex items-center gap-3 text-xs"
+                              >
+                                <img
+                                  src={product.images[0]}
+                                  alt={product.title}
+                                  className="w-12 h-12 rounded-xl object-cover shrink-0"
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <p className="font-bold text-[#091322] truncate">
+                                    {product.title}
+                                  </p>
+                                  <p className="text-[11px] text-slate-400">
+                                    {item.selectedVariant} × {item.quantity}
+                                  </p>
+                                </div>
+                                <span className="font-extrabold text-[#091322] tabular-nums">
+                                  {formatLKR(product.price * item.quantity)}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 space-y-2 text-xs">
+                  <div className="flex justify-between text-slate-500">
+                    <span>Items Subtotal</span>
+                    <span className="font-bold text-[#091322] tabular-nums">
+                      {formatLKR(cartSubtotal)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-500">
+                    <span>Delivery ({district})</span>
+                    <span className="font-extrabold text-[#0E89C2]">
+                      {shippingFee === 0 ? "FREE" : formatLKR(shippingFee)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-base font-extrabold text-[#091322] pt-3 border-t border-slate-100">
+                    <span>Total Payable</span>
+                    <span className="tabular-nums text-[#0E89C2]">
+                      {formatLKR(grandTotal)}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-2xl shodepso-cyan-gradient text-white text-sm font-extrabold shadow-lg shadow-[#22A8E3]/25 hover:brightness-105 transition-all cursor-pointer"
+                >
+                  Confirm &amp; Place Order ({formatLKR(grandTotal)})
+                </button>
+
+                <p className="text-[11px] text-center text-slate-400 flex items-center justify-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#22A8E3]" />
+                  Protected by SHODEPSO Multi-Vendor Escrow Guarantee
+                </p>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+    </StoreShell>
+  );
+}

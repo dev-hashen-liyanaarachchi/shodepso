@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* SHODEPSO Official Brand Palette (Strictly from Annex A) */
+  --color-brand-navy: #091322;
+  --color-brand-navy-soft: #0F1F38;
+  --color-brand-navy-muted: #162B4D;
+  --color-brand-cyan: #22A8E3;
+  --color-brand-cyan-bright: #38BDF8;
+  --color-brand-cyan-deep: #0E89C2;
+  --color-brand-ice: #EFF8FD;
+  --color-brand-ice-strong: #DFF2FC;
+  --color-brand-surface: #F7FBFE;
+
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #F6FBFE;
+    color: #091322;
+    font-family: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
+}
+
+/* Spatial Architectural Canvas */
+.shodepso-dot-canvas {
+  background-color: #F6FBFE;
+  background-image:
+    radial-gradient(circle at 82% 12%, rgba(34, 168, 227, 0.14) 0%, transparent 42%),
+    radial-gradient(circle at 12% 35%, rgba(56, 189, 248, 0.1) 0%, transparent 38%),
+    radial-gradient(rgba(9, 19, 34, 0.065) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+.shodepso-hero-bg {
+  background: radial-gradient(circle at 78% 28%, rgba(34, 168, 227, 0.3) 0%, rgba(14, 137, 194, 0.08) 40%, rgba(9, 19, 34, 0) 68%),
+    radial-gradient(circle at 12% 85%, rgba(56, 189, 248, 0.18) 0%, rgba(9, 19, 34, 0) 52%),
+    linear-gradient(135deg, #07101D 0%, #0B192E 55%, #081426 100%);
+}
+
+.shodepso-dark-card {
+  background: linear-gradient(145deg, #0B182C 0%, #091322 65%, #0E223D 100%);
+}
+
+.shodepso-cyan-gradient {
+  background: linear-gradient(135deg, #22A8E3 0%, #38BDF8 100%);
+}
+
+.shodepso-glass {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.shodepso-glass-dark {
+  background: rgba(9, 19, 34, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.text-gradient-cyan {
+  background: linear-gradient(95deg, #22A8E3 0%, #38BDF8 50%, #0E89C2 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.text-gradient-cyan-light {
+  background: linear-gradient(95deg, #38BDF8 0%, #7DD3FC 55%, #22A8E3 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Smooth Infinite Marquee */
+@keyframes shodepso-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-shodepso-marquee {
+  display: flex;
+  width: max-content;
+  animation: shodepso-marquee 28s linear infinite;
+}
+
+.animate-shodepso-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #EFF8FD;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #94CBE5;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #22A8E3;
+}

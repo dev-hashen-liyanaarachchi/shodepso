@@ -1,0 +1,391 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  ChevronDown,
+  Compass,
+  Heart,
+  LayoutGrid,
+  Menu,
+  Package,
+  Search,
+  ShieldCheck,
+  ShoppingCart,
+  Store,
+  User,
+  X,
+  Zap,
+} from "lucide-react";
+import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
+import { useMarketplace } from "@/context/MarketplaceContext";
+import { cn, formatLKR } from "@/lib/utils";
+
+export function StoreHeader() {
+  const pathname = usePathname();
+  const {
+    settings,
+    categories,
+    cartCount,
+    cartSubtotal,
+    wishlist,
+    setCartOpen,
+    setSearchOpen,
+    currentUser,
+    switchDemoRole,
+    isSupabaseLive,
+  } = useMarketplace();
+
+  const [catMenuOpen, setCatMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navLinks = [
+    { href: "/", label: "Discover" },
+    { href: "/shop", label: "Marketplace" },
+    { href: "/shop?flash=true", label: "Drops", icon: Zap },
+    { href: "/stores", label: "Stores" },
+    { href: "/orders", label: "Track" },
+  ];
+
+  return (
+    <header className="sticky top-0 z-40 w-full">
+      {/* Ultra-Slim Micro Utility Strip (28px height) */}
+      <div className="bg-[#091322] text-white/90 text-[11px]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-7 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 truncate">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] animate-pulse shrink-0" />
+            <span className="truncate font-medium text-sky-100/90">
+              {settings.announcementText}
+            </span>
+          </div>
+
+          <div className="hidden md:flex items-center gap-4 shrink-0">
+            <span className="text-slate-400">{settings.supportPhone}</span>
+            <span className="h-3 w-px bg-white/15" />
+            <Link
+              href="/seller"
+              className="inline-flex items-center gap-1 text-[#38BDF8] hover:text-white font-bold transition-colors"
+            >
+              <Store className="w-3 h-3" /> Seller Center
+            </Link>
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1 text-sky-200 hover:text-white font-bold transition-colors"
+            >
+              <ShieldCheck className="w-3 h-3" /> Admin
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Single-Row Floating Spatial Glass Island Navbar */}
+      <div className="px-3 sm:px-5 lg:px-8 pt-2.5 pb-1">
+        <div className="max-w-7xl mx-auto shodepso-glass rounded-2xl border border-[#22A8E3]/20 shadow-lg shadow-[#091322]/[0.06] px-3.5 sm:px-5 h-14 flex items-center justify-between gap-3">
+          {/* Left: Official Logo + Integrated Category Orb */}
+          <div className="flex items-center gap-3 shrink-0">
+            <Link href="/" className="focus:outline-none">
+              <ShodepsoLogo size="sm" />
+            </Link>
+
+            <div className="hidden lg:block relative">
+              <button
+                type="button"
+                onClick={() => setCatMenuOpen((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer",
+                  catMenuOpen
+                    ? "bg-[#091322] text-white"
+                    : "bg-[#EFF8FD] hover:bg-[#DFF2FC] text-[#091322]"
+                )}
+              >
+                <LayoutGrid className="w-3.5 h-3.5 text-[#22A8E3]" />
+                <span>Explore</span>
+                <ChevronDown
+                  className={cn(
+                    "w-3 h-3 transition-transform",
+                    catMenuOpen && "rotate-180"
+                  )}
+                />
+              </button>
+
+              {catMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setCatMenuOpen(false)}
+                  />
+                  <div className="absolute left-0 mt-3 w-[560px] bg-white rounded-3xl shadow-2xl border border-[#22A8E3]/25 p-4 z-40">
+                    <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-slate-100">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        <Compass className="w-3.5 h-3.5 text-[#22A8E3]" />
+                        Marketplace Departments
+                      </span>
+                      <Link
+                        href="/shop"
+                        onClick={() => setCatMenuOpen(false)}
+                        className="text-[11px] font-bold text-[#0E89C2] hover:underline"
+                      >
+                        Browse All →
+                      </Link>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {categories.map((cat) => (
+                        <Link
+                          key={cat.id}
+                          href={`/shop?category=${cat.slug}`}
+                          onClick={() => setCatMenuOpen(false)}
+                          className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-[#EFF8FD] transition-colors group"
+                        >
+                          <div className="w-8 h-8 rounded-xl bg-[#091322] group-hover:bg-[#22A8E3] text-[#38BDF8] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                            <LayoutGrid className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[#091322] truncate">
+                              {cat.name}
+                            </p>
+                            <p className="text-[10px] text-slate-500 truncate">
+                              {cat.description}
+                            </p>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Center: Sleek Navigation Pills (Desktop) */}
+          <nav className="hidden xl:flex items-center gap-1 bg-[#F2F9FD] p-1 rounded-xl border border-[#22A8E3]/10">
+            {navLinks.map((link) => {
+              const isActive = pathname === link.href;
+              const Icon = link.icon;
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className={cn(
+                    "inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+                    isActive
+                      ? "bg-[#091322] text-white shadow-sm"
+                      : "text-slate-600 hover:text-[#091322] hover:bg-white/80"
+                  )}
+                >
+                  {Icon && <Icon className="w-3 h-3 text-[#22A8E3] fill-current" />}
+                  {link.label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Right Cluster: Smart Command Search + Account + Wishlist + Cart Capsule */}
+          <div className="flex items-center gap-2">
+            {/* Compact Command-K Pill */}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="hidden sm:flex items-center gap-2.5 bg-[#F2F9FD] hover:bg-[#E6F5FC] border border-[#22A8E3]/25 hover:border-[#22A8E3] rounded-xl px-3 py-1.5 text-xs text-slate-500 transition-all cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-[#22A8E3]" />
+              <span className="hidden md:inline max-w-[140px] lg:max-w-[180px] truncate">
+                Search anything...
+              </span>
+              <kbd className="px-1.5 py-0.5 text-[10px] font-bold text-[#091322] bg-white rounded-md border border-slate-200">
+                ⌘K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="sm:hidden p-2 rounded-xl bg-[#EFF8FD] text-[#091322]"
+              aria-label="Search"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            {/* Wishlist Icon */}
+            <Link
+              href="/shop?wishlist=true"
+              className="relative p-2 rounded-xl hover:bg-[#EFF8FD] text-[#091322] transition-colors"
+              aria-label="Wishlist"
+            >
+              <Heart className="w-4 h-4" />
+              {wishlist.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#22A8E3] text-white text-[9px] font-extrabold flex items-center justify-center">
+                  {wishlist.length}
+                </span>
+              )}
+            </Link>
+
+            {/* Account & Role Switcher */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((v) => !v)}
+                className="flex items-center gap-1.5 p-1 pr-2 rounded-xl hover:bg-[#EFF8FD] transition-colors cursor-pointer"
+              >
+                <div className="w-7 h-7 rounded-lg bg-[#091322] text-[#38BDF8] flex items-center justify-center text-[11px] font-extrabold">
+                  {currentUser.name.slice(0, 2).toUpperCase()}
+                </div>
+                <ChevronDown className="w-3 h-3 text-slate-500 hidden sm:block" />
+              </button>
+
+              {accountMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setAccountMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-2.5 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200/80 p-2 z-40">
+                    <div className="px-3 py-2 border-b border-slate-100">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-extrabold text-[#091322]">
+                          {currentUser.name}
+                        </p>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2]">
+                          {isSupabaseLive ? "Supabase" : "Demo"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {currentUser.email}
+                      </p>
+                    </div>
+
+                    <div className="py-1.5 border-b border-slate-100">
+                      <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Instant Role Switch
+                      </p>
+                      {(["customer", "vendor", "admin"] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => {
+                            switchDemoRole(r);
+                            setAccountMenuOpen(false);
+                          }}
+                          className={cn(
+                            "w-full flex items-center justify-between px-3 py-1.5 text-xs font-bold rounded-xl capitalize cursor-pointer",
+                            currentUser.role === r
+                              ? "bg-[#EFF8FD] text-[#0E89C2]"
+                              : "text-slate-700 hover:bg-slate-50"
+                          )}
+                        >
+                          <span>{r} Mode</span>
+                          {currentUser.role === r && (
+                            <span className="w-2 h-2 rounded-full bg-[#22A8E3]" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="pt-1 space-y-0.5">
+                      <Link
+                        href="/orders"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                      >
+                        <Package className="w-3.5 h-3.5 text-[#22A8E3]" />
+                        My Orders &amp; Tracking
+                      </Link>
+                      <Link
+                        href="/seller"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                      >
+                        <Store className="w-3.5 h-3.5 text-[#22A8E3]" />
+                        Vendor Seller Center
+                      </Link>
+                      <Link
+                        href="/admin"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                        Super Admin Console
+                      </Link>
+                      <Link
+                        href="/auth"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-[#0E89C2] hover:bg-[#EFF8FD] rounded-xl"
+                      >
+                        <User className="w-3.5 h-3.5" />
+                        Sign In / Open Store
+                      </Link>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Sleek Cart Pill */}
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="flex items-center gap-2 bg-[#091322] hover:bg-[#22A8E3] text-white rounded-xl px-3 py-1.5 transition-all shadow-sm cursor-pointer"
+            >
+              <div className="relative">
+                <ShoppingCart className="w-4 h-4 text-[#38BDF8]" />
+                {cartCount > 0 && (
+                  <span className="absolute -top-2 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#22A8E3] text-white text-[9px] font-extrabold flex items-center justify-center ring-2 ring-[#091322]">
+                    {cartCount}
+                  </span>
+                )}
+              </div>
+              <span className="hidden md:inline text-xs font-extrabold tabular-nums">
+                {formatLKR(cartSubtotal)}
+              </span>
+            </button>
+
+            {/* Mobile Menu Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="xl:hidden p-2 rounded-xl bg-[#EFF8FD] text-[#091322]"
+              aria-label="Menu"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile / Tablet Compact Drawer */}
+      {mobileMenuOpen && (
+        <div className="xl:hidden mx-3 sm:mx-5 mt-1.5 bg-white rounded-2xl border border-[#22A8E3]/25 p-3.5 shadow-2xl space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+            {navLinks.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#F3F9FD] text-xs font-bold text-[#091322] hover:bg-[#DFF2FC] text-center"
+              >
+                {link.label}
+              </Link>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+            <Link
+              href="/seller"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[#091322] text-white text-xs font-bold"
+            >
+              <Store className="w-3.5 h-3.5 text-[#38BDF8]" /> Seller Center
+            </Link>
+            <Link
+              href="/admin"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-bold"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" /> Admin Panel
+            </Link>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
