@@ -42,7 +42,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { OrderItemStatus, Product } from "@/types/marketplace";
 import { resolveMediaUrl } from "@/lib/r2";
-import { cn, formatLKR } from "@/lib/utils";
+import { calcDiscountPercent, cn, formatLKR } from "@/lib/utils";
 
 type SellerTab = "overview" | "products" | "orders" | "payouts" | "settings";
 
@@ -278,6 +278,14 @@ export default function SellerCenterPage() {
   const handleSaveEditProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProduct || editSaving) return;
+    const sellPrice = Number(epPrice) || editingProduct.price;
+    const origPrice = epCompare.trim() ? Number(epCompare) : undefined;
+    if (origPrice !== undefined && origPrice <= sellPrice) {
+      window.alert(
+        `Original / Compare Price (${formatLKR(origPrice)}) must be higher than Selling Price (${formatLKR(sellPrice)}) to show a discount.`
+      );
+      return;
+    }
     setEditSaving(true);
     const ok = await updateVendorProduct({
       productId: editingProduct.id,
@@ -285,9 +293,8 @@ export default function SellerCenterPage() {
       title: epTitle,
       shortDescription: epShortDesc,
       description: epDesc,
-      price: Number(epPrice) || editingProduct.price,
-      compareAtPrice:
-        Number(epCompare) > Number(epPrice) ? Number(epCompare) : undefined,
+      price: sellPrice,
+      compareAtPrice: origPrice,
       stock: Math.max(0, Number(epStock) || 0),
       keptImageKeys: epKeptKeys,
       removedImageKeys: epRemovedKeys,
@@ -320,6 +327,14 @@ export default function SellerCenterPage() {
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!vendor || !newTitle.trim() || publishing) return;
+    const sellPrice = Number(newPrice) || 1000;
+    const origPrice = newCompare.trim() ? Number(newCompare) : undefined;
+    if (origPrice !== undefined && origPrice <= sellPrice) {
+      window.alert(
+        `Original / Compare Price (${formatLKR(origPrice)}) must be higher than Selling Price (${formatLKR(sellPrice)}) to show a discount.`
+      );
+      return;
+    }
     setPublishing(true);
     const created = await addVendorProduct({
       vendorId: vendor.id,
@@ -327,9 +342,8 @@ export default function SellerCenterPage() {
       title: newTitle.trim(),
       shortDescription: newShortDesc.trim() || "Verified SHODEPSO seller item",
       description: newDesc.trim() || newShortDesc.trim() || newTitle.trim(),
-      price: Number(newPrice) || 1000,
-      compareAtPrice:
-        Number(newCompare) > Number(newPrice) ? Number(newCompare) : undefined,
+      price: sellPrice,
+      compareAtPrice: origPrice,
       stock: Number(newStock) || 10,
       imageFiles,
       warranty: newWarranty,
@@ -807,8 +821,20 @@ export default function SellerCenterPage() {
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3.5 font-extrabold text-[#091322] tabular-nums">
-                            {formatLKR(p.price)}
+                          <td className="px-4 py-3.5 tabular-nums">
+                            <p className="font-extrabold text-[#091322]">
+                              {formatLKR(p.price)}
+                            </p>
+                            {p.compareAtPrice && p.compareAtPrice > p.price && (
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-[10px] text-slate-400 line-through">
+                                  {formatLKR(p.compareAtPrice)}
+                                </span>
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-[#EFF8FD] text-[#0E89C2]">
+                                  -{calcDiscountPercent(p.price, p.compareAtPrice)}%
+                                </span>
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-1.5">
@@ -1296,7 +1322,7 @@ export default function SellerCenterPage() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Selling Price (LKR)
+                    Selling Price (Customer Pays)
                   </label>
                   <input
                     required
@@ -1309,14 +1335,27 @@ export default function SellerCenterPage() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Compare Price (Optional)
+                    Original / Cut Price (Optional)
                   </label>
                   <input
                     type="number"
                     value={epCompare}
                     onChange={(e) => setEpCompare(e.target.value)}
+                    placeholder="Higher than selling price"
                     className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
                   />
+                  {epCompare.trim() && Number(epCompare) > Number(epPrice) && (
+                    <p className="text-[10px] font-extrabold text-[#0E89C2] mt-1">
+                      Discount badge: -
+                      {calcDiscountPercent(Number(epPrice), Number(epCompare))}%
+                      OFF
+                    </p>
+                  )}
+                  {epCompare.trim() && Number(epCompare) <= Number(epPrice) && (
+                    <p className="text-[10px] font-bold text-amber-600 mt-1">
+                      Must be higher than Selling Price ({formatLKR(Number(epPrice) || 0)})
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1587,7 +1626,7 @@ export default function SellerCenterPage() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Selling Price (LKR)
+                    Selling Price (Customer Pays)
                   </label>
                   <input
                     required
@@ -1601,15 +1640,27 @@ export default function SellerCenterPage() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Compare Price (Optional)
+                    Original / Cut Price (Optional)
                   </label>
                   <input
                     type="number"
                     value={newCompare}
                     onChange={(e) => setNewCompare(e.target.value)}
-                    placeholder="15990"
+                    placeholder="15990 (higher than selling)"
                     className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
                   />
+                  {newCompare.trim() && Number(newCompare) > Number(newPrice) && (
+                    <p className="text-[10px] font-extrabold text-[#0E89C2] mt-1">
+                      Discount badge: -
+                      {calcDiscountPercent(Number(newPrice), Number(newCompare))}%
+                      OFF
+                    </p>
+                  )}
+                  {newCompare.trim() && Number(newCompare) <= Number(newPrice) && (
+                    <p className="text-[10px] font-bold text-amber-600 mt-1">
+                      Must be higher than Selling Price
+                    </p>
+                  )}
                 </div>
               </div>
 
