@@ -124,8 +124,9 @@ function buildOrderPlacedHtml(payload: OrderEmailPayload): string {
       </div>
     </div>
 
-    <div style="background:#091322;padding:18px 32px;text-align:center;color:#94A3B8;font-size:11px;">
-      Need help? Reply to this email or contact <a href="mailto:support@shodepso.com" style="color:#38BDF8;text-decoration:none;">support@shodepso.com</a><br/>
+    <div style="background:#091322;padding:18px 32px;text-align:center;color:#94A3B8;font-size:11px;line-height:1.6;">
+      <strong style="color:#E2E8F0;">Please do not reply to this automated email (noreply@shodepso.com).</strong><br/>
+      For support or order inquiries, please email us at <a href="mailto:support@shodepso.com" style="color:#38BDF8;text-decoration:none;font-weight:700;">support@shodepso.com</a><br/>
       <span style="color:#64748B;">© ${new Date().getFullYear()} SHODEPSO — Your Trusted Online Store</span>
     </div>
   </div>
@@ -161,8 +162,9 @@ function buildStatusUpdateHtml(payload: OrderEmailPayload): string {
         </a>
       </div>
     </div>
-    <div style="background:#091322;padding:16px 28px;text-align:center;color:#94A3B8;font-size:11px;">
-      Questions? Reach us at <a href="mailto:support@shodepso.com" style="color:#38BDF8;text-decoration:none;">support@shodepso.com</a>
+    <div style="background:#091322;padding:16px 28px;text-align:center;color:#94A3B8;font-size:11px;line-height:1.6;">
+      <strong style="color:#E2E8F0;">Please do not reply to this automated email (noreply@shodepso.com).</strong><br/>
+      Questions? Contact us at <a href="mailto:support@shodepso.com" style="color:#38BDF8;text-decoration:none;font-weight:700;">support@shodepso.com</a>
     </div>
   </div>
 </body>
