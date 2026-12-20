@@ -173,7 +173,12 @@ export function StoreFooter() {
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">
             <p>© {new Date().getFullYear()} SHODEPSO Multi-Vendor Marketplace. All rights reserved.</p>
             <div className="flex items-center gap-4">
-              <span>Built with Next.js + Supabase</span>
+              <span>
+                Developed by{" "}
+                <span className="text-slate-300 font-semibold">
+                  Hash Software Solutions
+                </span>
+              </span>
               <span className="text-[#38BDF8] font-semibold">COD • Bank Transfer • Card Ready</span>
             </div>
           </div>
