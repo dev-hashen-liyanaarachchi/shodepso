@@ -44,6 +44,7 @@ export function BentoHero({
     .slice(0, 5);
 
   const [activeIdx, setActiveIdx] = useState(0);
+  const [deckPaused, setDeckPaused] = useState(false);
   const [district, setDistrict] = useState<string>("Colombo");
 
   const [secondsLeft, setSecondsLeft] = useState(5 * 3600 + 41 * 60 + 28);
@@ -53,6 +54,15 @@ export function BentoHero({
     }, 1000);
     return () => clearInterval(t);
   }, []);
+
+  // Auto-cycle 3D Spring Card Deck every 3.8s (pauses smoothly on hover)
+  useEffect(() => {
+    if (deckProducts.length <= 1 || deckPaused) return;
+    const t = setInterval(() => {
+      setActiveIdx((i) => (i + 1) % deckProducts.length);
+    }, 3800);
+    return () => clearInterval(t);
+  }, [deckProducts.length, deckPaused]);
 
   const hrs = String(Math.floor(secondsLeft / 3600)).padStart(2, "0");
   const mins = String(Math.floor((secondsLeft % 3600) / 60)).padStart(2, "0");
@@ -193,7 +203,11 @@ export function BentoHero({
           </div>
 
           {/* RIGHT: Interactive 3D Spring Card Deck (or Live Launch Card if DB is fresh) */}
-          <div className="lg:col-span-6 relative">
+          <div
+            className="lg:col-span-6 relative"
+            onMouseEnter={() => setDeckPaused(true)}
+            onMouseLeave={() => setDeckPaused(false)}
+          >
             <div className="relative h-[265px] sm:h-[285px] flex items-center justify-center select-none">
               <div className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#22A8E3]/20 blur-3xl" />
 
