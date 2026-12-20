@@ -135,30 +135,42 @@ function buildOrderPlacedHtml(payload: OrderEmailPayload): string {
 }
 
 function buildStatusUpdateHtml(payload: OrderEmailPayload): string {
-  const statusLabel = (payload.newStatus || "updated").toUpperCase();
+  const status = (payload.newStatus || "").toLowerCase();
+  const isDelivered = status === "delivered";
+  const headline = isDelivered
+    ? "Your Order Has Been Delivered!"
+    : "Your Order Is On The Way!";
+  const badgeText = isDelivered ? "DELIVERED" : "SHIPPED — OUT FOR DELIVERY";
+  const bodyCopy = isDelivered
+    ? `Great news! Your item <strong>${escapeHtml(payload.updatedProductTitle || "your package")}</strong> has been delivered. Thank you for shopping with <strong>SHODEPSO</strong> — we hope you love it!`
+    : `Your item <strong>${escapeHtml(payload.updatedProductTitle || "your package")}</strong> has been handed over to our islandwide courier partner and is now on its way to you.`;
+  const ctaText = isDelivered
+    ? "View Order & Leave a Review →"
+    : "Track Live Delivery →";
+
   return `
 <!DOCTYPE html>
 <html>
 <body style="margin:0;padding:0;background:#F4FAFE;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-  <div style="max-width:560px;margin:24px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #D8EEF9;">
+  <div style="max-width:560px;margin:24px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #D8EEF9;box-shadow:0 8px 30px rgba(9,19,34,0.08);">
     <div style="background:#091322;padding:24px 28px;text-align:center;border-bottom:4px solid #22A8E3;">
       <img src="https://shodepso.com/shodepso-logo.png" alt="SHODEPSO" height="36" style="background:#FFFFFF;padding:5px 10px;border-radius:10px;margin-bottom:8px;" />
-      <h1 style="margin:0;color:#FFFFFF;font-size:20px;font-weight:800;">Order Status Updated</h1>
+      <h1 style="margin:0;color:#FFFFFF;font-size:20px;font-weight:800;">${headline}</h1>
       <p style="margin:6px 0 0;color:#7DD3FC;font-size:12px;font-weight:700;">Order #${escapeHtml(payload.orderNumber)}</p>
     </div>
     <div style="padding:28px;">
       <p style="margin:0 0 16px;font-size:14px;color:#091322;line-height:1.6;">
         Hi <strong>${escapeHtml(payload.customerName)}</strong>,<br/>
-        Your item <strong>${escapeHtml(payload.updatedProductTitle || "your package")}</strong> is now:
+        ${bodyCopy}
       </p>
-      <div style="text-align:center;margin:18px 0;">
-        <span style="display:inline-block;background:#EFF8FD;border:1px solid #22A8E3;color:#0E89C2;font-size:14px;font-weight:800;padding:10px 22px;border-radius:999px;">
-          ${escapeHtml(statusLabel)}
+      <div style="text-align:center;margin:20px 0;">
+        <span style="display:inline-block;background:${isDelivered ? "#ECFDF5" : "#EFF8FD"};border:1px solid ${isDelivered ? "#10B981" : "#22A8E3"};color:${isDelivered ? "#047857" : "#0E89C2"};font-size:13px;font-weight:800;padding:10px 22px;border-radius:999px;">
+          ${badgeText}
         </span>
       </div>
       <div style="text-align:center;margin-top:24px;">
-        <a href="https://shodepso.com/orders" style="display:inline-block;background:#091322;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:800;padding:12px 26px;border-radius:12px;">
-          View Live Delivery Tracker →
+        <a href="https://shodepso.com/orders" style="display:inline-block;background:#22A8E3;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:800;padding:12px 26px;border-radius:12px;">
+          ${ctaText}
         </a>
       </div>
     </div>
@@ -201,9 +213,21 @@ export async function POST(req: NextRequest) {
     }
 
     const isPlaced = payload.type === "order_placed";
+    const statusLower = (payload.newStatus || "").toLowerCase();
+
+    // Only send status emails for shipped & delivered (skip confirmed/packed to avoid spam)
+    if (!isPlaced && statusLower !== "shipped" && statusLower !== "delivered") {
+      return NextResponse.json({
+        skipped: true,
+        reason: `Status '${statusLower}' does not trigger customer email`,
+      });
+    }
+
     const subject = isPlaced
       ? `SHODEPSO Order Confirmed — #${payload.orderNumber}`
-      : `Order #${payload.orderNumber} is now ${(payload.newStatus || "updated").toUpperCase()}`;
+      : statusLower === "delivered"
+      ? `Delivered! Your SHODEPSO Order #${payload.orderNumber} Has Arrived`
+      : `Your SHODEPSO Order #${payload.orderNumber} Has Shipped!`;
 
     const html = isPlaced
       ? buildOrderPlacedHtml(payload)

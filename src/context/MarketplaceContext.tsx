@@ -1135,27 +1135,59 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       return;
     }
 
-    const parentOrder = orders.find((o) => o.id === orderId);
-    const targetItem = parentOrder?.items.find((i) => i.id === itemId);
-    if (parentOrder && targetItem) {
-      void fetch("/api/emails/order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "status_update",
-          to: parentOrder.customerEmail,
-          customerName: parentOrder.customerName,
-          orderNumber: parentOrder.orderNumber,
-          updatedProductTitle: targetItem.productTitle,
-          newStatus: status,
-        }),
-      }).catch(() => {
-        // non-blocking
-      });
+    // Send customer email ONLY when status becomes SHIPPED or DELIVERED
+    let emailSent = false;
+    if (status === "shipped" || status === "delivered") {
+      const parentOrder = orders.find((o) => o.id === orderId);
+      const targetItem = parentOrder?.items.find((i) => i.id === itemId);
+
+      let recipientEmail = parentOrder?.customerEmail || "";
+      let recipientName = parentOrder?.customerName || "Valued Customer";
+      let orderNumber = parentOrder?.orderNumber || "";
+      let productTitle = targetItem?.productTitle || "Your SHODEPSO Order";
+
+      if (!recipientEmail) {
+        const { data: freshOrder } = await supabase
+          .from("orders")
+          .select("order_number, customer_name, customer_email")
+          .eq("id", orderId)
+          .maybeSingle();
+        if (freshOrder) {
+          recipientEmail = freshOrder.customer_email || "";
+          recipientName = freshOrder.customer_name || recipientName;
+          orderNumber = freshOrder.order_number || orderNumber;
+        }
+      }
+
+      if (recipientEmail && orderNumber) {
+        try {
+          const emailRes = await fetch("/api/emails/order", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              type: "status_update",
+              to: recipientEmail,
+              customerName: recipientName,
+              orderNumber,
+              updatedProductTitle: productTitle,
+              newStatus: status,
+            }),
+          });
+          const emailJson = (await emailRes.json()) as { ok?: boolean };
+          emailSent = Boolean(emailRes.ok && emailJson.ok);
+        } catch {
+          // non-blocking
+        }
+      }
     }
 
     await refreshData();
-    notify(`Order status updated to ${status.toUpperCase()}`, "success");
+    notify(
+      emailSent
+        ? `Order marked as ${status.toUpperCase()} — Customer notified by email!`
+        : `Order status updated to ${status.toUpperCase()}`,
+      "success"
+    );
   };
 
   const requestPayout = async (data: {
