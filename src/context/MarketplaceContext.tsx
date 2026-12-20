@@ -79,6 +79,10 @@ interface NewProductInput {
   variantOptions?: string;
 }
 
+export type EditableProductImage =
+  | { type: "existing"; key: string }
+  | { type: "new"; file: File };
+
 export interface EditProductInput {
   productId: string;
   categorySlug: string;
@@ -88,9 +92,8 @@ export interface EditProductInput {
   price: number;
   compareAtPrice?: number;
   stock: number;
-  keptImageKeys: string[];
+  orderedImages: EditableProductImage[];
   removedImageKeys: string[];
-  newImageFiles?: File[];
   warranty?: string;
   isFlashDeal?: boolean;
   variantName?: string;
@@ -201,6 +204,7 @@ interface MarketplaceContextValue {
     status: VendorStatus,
     verified?: boolean
   ) => Promise<void>;
+  adminRenameVendor: (vendorId: string, newStoreName: string) => Promise<boolean>;
   updateVendorCommission: (vendorId: string, commissionRate: number) => Promise<void>;
   moderateProduct: (productId: string, status: ProductStatus) => Promise<void>;
   toggleProductFlashDeal: (productId: string) => Promise<void>;
@@ -1111,13 +1115,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const updateVendorProduct = async (
     input: EditProductInput
   ): Promise<boolean> => {
-    const newUploadedKeys: string[] = [];
+    const finalImageKeys: string[] = [];
 
-    if (input.newImageFiles && input.newImageFiles.length > 0) {
-      for (const file of input.newImageFiles) {
+    for (const img of input.orderedImages) {
+      if (img.type === "existing") {
+        finalImageKeys.push(img.key);
+      } else {
         try {
-          const res = await uploadFileToR2(file, "products", input.productId);
-          newUploadedKeys.push(res.key);
+          const res = await uploadFileToR2(img.file, "products", input.productId);
+          finalImageKeys.push(res.key);
         } catch (err) {
           notify(
             err instanceof Error
@@ -1130,7 +1136,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       }
     }
 
-    const finalImageKeys = [...input.keptImageKeys, ...newUploadedKeys];
     const opts = input.variantOptions
       ? input.variantOptions
           .split(",")
@@ -1332,14 +1337,28 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     >,
     logoFile?: File | null
   ) => {
+    const existingVendor = vendors.find((v) => v.id === vendorId);
     let logoKey: string | undefined;
     if (logoFile) {
-      const uploaded = await uploadFileToR2(logoFile, "vendors", vendorId);
-      logoKey = uploaded.key;
+      try {
+        const uploaded = await uploadFileToR2(logoFile, "vendors", vendorId);
+        logoKey = uploaded.key;
+      } catch (err) {
+        notify(
+          err instanceof Error
+            ? err.message
+            : "Store logo upload to Cloudflare R2 failed",
+          "warning"
+        );
+        return;
+      }
     }
 
     const payload: Record<string, unknown> = {};
-    if (updates.storeName !== undefined) payload.store_name = updates.storeName;
+    // Only Super Admin is allowed to rename a store
+    if (updates.storeName !== undefined && currentUser?.role === "admin") {
+      payload.store_name = updates.storeName.trim();
+    }
     if (updates.tagline !== undefined) payload.tagline = updates.tagline;
     if (updates.description !== undefined) payload.description = updates.description;
     if (updates.city !== undefined) payload.city = updates.city;
@@ -1355,8 +1374,42 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       notify(error.message, "warning");
       return;
     }
+
+    // Delete replaced logo from R2 to keep bucket tidy
+    if (logoKey && existingVendor?.logoR2Key && existingVendor.logoR2Key !== logoKey) {
+      await deleteFilesFromR2({ keys: [existingVendor.logoR2Key] });
+    }
+
     await refreshData();
-    notify("Store profile updated!", "success");
+    notify("Store profile & logo updated!", "success");
+  };
+
+  const adminRenameVendor = async (
+    vendorId: string,
+    newStoreName: string
+  ): Promise<boolean> => {
+    const trimmed = newStoreName.trim();
+    if (!trimmed) return false;
+    const initials =
+      trimmed
+        .split(" ")
+        .map((w) => w[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase() || "SH";
+
+    const { error } = await supabase
+      .from("vendors")
+      .update({ store_name: trimmed, accent_initials: initials })
+      .eq("id", vendorId);
+
+    if (error) {
+      notify(error.message, "warning");
+      return false;
+    }
+    await refreshData();
+    notify(`Store renamed to "${trimmed}"!`, "success");
+    return true;
   };
 
   // ================= LIVE ADMIN ACTIONS =================
@@ -1554,6 +1607,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         requestPayout,
         updateVendorStoreProfile,
         updateVendorStatus,
+        adminRenameVendor,
         updateVendorCommission,
         moderateProduct,
         toggleProductFlashDeal,

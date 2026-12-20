@@ -354,9 +354,17 @@ export default function ProductDetailPage() {
             {vendor && (
               <div className="rounded-3xl shodepso-dark-card text-white p-5 space-y-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-[#22A8E3] text-white flex items-center justify-center font-extrabold text-sm">
-                    {vendor.accentInitials}
-                  </div>
+                  {vendor.logoUrl ? (
+                    <img
+                      src={vendor.logoUrl}
+                      alt={vendor.storeName}
+                      className="w-11 h-11 rounded-2xl object-cover bg-white border border-white/25 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-2xl bg-[#22A8E3] text-white flex items-center justify-center font-extrabold text-sm shrink-0">
+                      {vendor.accentInitials}
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <p className="text-[10px] uppercase tracking-wider text-sky-200/80 font-bold">
                       Sold &amp; Fulfilled By

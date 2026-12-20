@@ -14,6 +14,7 @@ import {
   Loader2,
   Lock,
   Package,
+  Pencil,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -63,6 +64,7 @@ export default function AdminPanelPage() {
     getVendorById,
     refreshData,
     updateVendorStatus,
+    adminRenameVendor,
     updateVendorCommission,
     moderateProduct,
     deleteProduct,
@@ -74,6 +76,8 @@ export default function AdminPanelPage() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [vendorsPage, setVendorsPage] = useState(1);
+  const [renamingVendorId, setRenamingVendorId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [productsPage, setProductsPage] = useState(1);
   const [ordersPage, setOrdersPage] = useState(1);
   const [payoutsPage, setPayoutsPage] = useState(1);
@@ -542,12 +546,56 @@ export default function AdminPanelPage() {
                       .map((v) => (
                       <tr key={v.id} className="hover:bg-[#F9FCFE]">
                         <td className="px-6 py-3.5 font-extrabold text-[#091322]">
-                          <span className="inline-flex items-center gap-1.5">
-                            {v.storeName}
-                            {v.verified && (
-                              <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
-                            )}
-                          </span>
+                          {renamingVendorId === v.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                value={renameDraft}
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                className="rounded-lg border border-[#22A8E3] bg-[#F7FBFE] px-2.5 py-1 text-xs font-bold text-[#091322] w-44 focus:outline-none"
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await adminRenameVendor(
+                                    v.id,
+                                    renameDraft
+                                  );
+                                  if (ok) setRenamingVendorId(null);
+                                }}
+                                className="px-2.5 py-1 rounded-lg shodepso-cyan-gradient text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRenamingVendorId(null)}
+                                className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2.5">
+                              {v.logoUrl ? (
+                                <img
+                                  src={v.logoUrl}
+                                  alt={v.storeName}
+                                  className="w-8 h-8 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                                />
+                              ) : (
+                                <div className="w-8 h-8 rounded-xl bg-[#091322] text-[#38BDF8] flex items-center justify-center text-[10px] font-extrabold shrink-0">
+                                  {v.accentInitials}
+                                </div>
+                              )}
+                              <span className="inline-flex items-center gap-1.5">
+                                {v.storeName}
+                                {v.verified && (
+                                  <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                                )}
+                              </span>
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3.5 text-slate-600">{v.city}</td>
                         <td className="px-4 py-3.5">
@@ -569,27 +617,40 @@ export default function AdminPanelPage() {
                           {v.status}
                         </td>
                         <td className="px-6 py-3.5 text-right">
-                          {v.status === "approved" ? (
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() =>
-                                updateVendorStatus(v.id, "suspended", false)
-                              }
-                              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                              onClick={() => {
+                                setRenamingVendorId(v.id);
+                                setRenameDraft(v.storeName);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#EFF8FD] hover:bg-[#22A8E3] text-[#0E89C2] hover:text-white text-[11px] font-bold transition-colors cursor-pointer"
+                              title="Admin-only Store Rename"
                             >
-                              Suspend
+                              <Pencil className="w-3 h-3" /> Rename
                             </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateVendorStatus(v.id, "approved", true)
-                              }
-                              className="px-3 py-1.5 rounded-xl bg-[#091322] text-white text-[11px] font-bold cursor-pointer"
-                            >
-                              Approve
-                            </button>
-                          )}
+                            {v.status === "approved" ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateVendorStatus(v.id, "suspended", false)
+                                }
+                                className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                              >
+                                Suspend
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateVendorStatus(v.id, "approved", true)
+                                }
+                                className="px-3 py-1.5 rounded-xl bg-[#091322] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

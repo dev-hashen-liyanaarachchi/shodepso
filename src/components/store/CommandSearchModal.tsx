@@ -137,9 +137,17 @@ export function CommandSearchModal() {
                     onClick={() => setSearchOpen(false)}
                     className="flex items-center gap-2.5 p-2.5 rounded-2xl border border-slate-200 hover:border-[#22A8E3] bg-white transition-colors"
                   >
-                    <div className="w-9 h-9 rounded-xl bg-[#091322] text-[#38BDF8] flex items-center justify-center text-xs font-extrabold shrink-0">
-                      {v.accentInitials}
-                    </div>
+                    {v.logoUrl ? (
+                      <img
+                        src={v.logoUrl}
+                        alt={v.storeName}
+                        className="w-9 h-9 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 rounded-xl bg-[#091322] text-[#38BDF8] flex items-center justify-center text-xs font-extrabold shrink-0">
+                        {v.accentInitials}
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-[#091322] flex items-center gap-1 truncate">
                         {v.storeName}

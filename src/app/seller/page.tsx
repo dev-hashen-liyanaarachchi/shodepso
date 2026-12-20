@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   BadgeCheck,
   BarChart3,
@@ -14,6 +16,7 @@ import {
   LayoutDashboard,
   Loader2,
   Lock,
+  Mail,
   Package,
   Pencil,
   Plus,
@@ -39,7 +42,10 @@ import {
 } from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { Pagination } from "@/components/ui/Pagination";
-import { useMarketplace } from "@/context/MarketplaceContext";
+import {
+  useMarketplace,
+  type EditableProductImage,
+} from "@/context/MarketplaceContext";
 import { OrderItemStatus, Product } from "@/types/marketplace";
 import { resolveMediaUrl } from "@/lib/r2";
 import { calcDiscountPercent, cn, formatLKR } from "@/lib/utils";
@@ -108,10 +114,10 @@ export default function SellerCenterPage() {
   const [epVariantOpts, setEpVariantOpts] = useState("Standard");
   const [epWarranty, setEpWarranty] = useState("");
   const [epFlash, setEpFlash] = useState(false);
-  const [epKeptKeys, setEpKeptKeys] = useState<string[]>([]);
+  const [epOrderedImages, setEpOrderedImages] = useState<
+    (EditableProductImage & { previewUrl: string; uid: string })[]
+  >([]);
   const [epRemovedKeys, setEpRemovedKeys] = useState<string[]>([]);
-  const [epNewFiles, setEpNewFiles] = useState<File[]>([]);
-  const [epNewPreviews, setEpNewPreviews] = useState<string[]>([]);
 
   // Delete Confirmation Modal State
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
@@ -136,8 +142,9 @@ export default function SellerCenterPage() {
   const [newStock, setNewStock] = useState("10");
   const [newShortDesc, setNewShortDesc] = useState("");
   const [newDesc, setNewDesc] = useState("");
-  const [imageFiles, setImageFiles] = useState<File[]>([]);
-  const [imagePreviews, setImagePreviews] = useState<string[]>([]);
+  const [newImages, setNewImages] = useState<
+    { uid: string; file: File; previewUrl: string }[]
+  >([]);
   const [newVariantName, setNewVariantName] = useState("Color");
   const [newVariantOpts, setNewVariantOpts] = useState("Standard");
   const [newWarranty, setNewWarranty] = useState("1 Year Seller Warranty");
@@ -156,6 +163,8 @@ export default function SellerCenterPage() {
   const [editPhone, setEditPhone] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [editLogoFile, setEditLogoFile] = useState<File | null>(null);
+  const [editLogoPreview, setEditLogoPreview] = useState<string | null>(null);
+  const [savingStore, setSavingStore] = useState(false);
 
   useEffect(() => {
     if (categories.length > 0 && !categories.some((c) => c.slug === newCat)) {
@@ -255,24 +264,51 @@ export default function SellerCenterPage() {
     setEpVariantOpts(product.variants[0]?.options?.join(", ") || "Standard");
     setEpWarranty(product.warranty || "1 Year Seller Warranty");
     setEpFlash(Boolean(product.isFlashDeal));
-    setEpKeptKeys(product.imageKeys || []);
+    setEpOrderedImages(
+      (product.imageKeys || []).map((key, idx) => ({
+        type: "existing" as const,
+        key,
+        previewUrl: resolveMediaUrl(key),
+        uid: `ex-${idx}-${key}`,
+      }))
+    );
     setEpRemovedKeys([]);
-    setEpNewFiles([]);
-    setEpNewPreviews([]);
   };
 
   const handleEditFilesSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    setEpNewFiles((prev) => [...prev, ...files]);
-    setEpNewPreviews((prev) => [
+    if (files.length === 0) return;
+    setEpOrderedImages((prev) => [
       ...prev,
-      ...files.map((f) => URL.createObjectURL(f)),
+      ...files.map((file, idx) => ({
+        type: "new" as const,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        uid: `new-${Date.now()}-${idx}-${file.name}`,
+      })),
     ]);
+    e.target.value = "";
   };
 
-  const handleRemoveExistingImage = (key: string) => {
-    setEpKeptKeys((prev) => prev.filter((k) => k !== key));
-    setEpRemovedKeys((prev) => [...prev, key]);
+  const moveEditImage = (index: number, direction: -1 | 1) => {
+    setEpOrderedImages((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
+  const removeEditImage = (uid: string) => {
+    setEpOrderedImages((prev) => {
+      const target = prev.find((i) => i.uid === uid);
+      if (target && target.type === "existing") {
+        setEpRemovedKeys((r) => [...r, target.key]);
+      }
+      return prev.filter((i) => i.uid !== uid);
+    });
   };
 
   const handleSaveEditProduct = async (e: React.FormEvent) => {
@@ -296,9 +332,12 @@ export default function SellerCenterPage() {
       price: sellPrice,
       compareAtPrice: origPrice,
       stock: Math.max(0, Number(epStock) || 0),
-      keptImageKeys: epKeptKeys,
+      orderedImages: epOrderedImages.map((img) =>
+        img.type === "existing"
+          ? { type: "existing", key: img.key }
+          : { type: "new", file: img.file }
+      ),
       removedImageKeys: epRemovedKeys,
-      newImageFiles: epNewFiles,
       warranty: epWarranty,
       isFlashDeal: epFlash,
       variantName: epVariantName,
@@ -320,13 +359,40 @@ export default function SellerCenterPage() {
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    setImageFiles(files);
-    setImagePreviews(files.map((f) => URL.createObjectURL(f)));
+    if (files.length === 0) return;
+    setNewImages((prev) => [
+      ...prev,
+      ...files.map((file, idx) => ({
+        uid: `add-${Date.now()}-${idx}-${file.name}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      })),
+    ]);
+    e.target.value = "";
+  };
+
+  const moveNewImage = (index: number, direction: -1 | 1) => {
+    setNewImages((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
+  const removeNewImage = (uid: string) => {
+    setNewImages((prev) => prev.filter((img) => img.uid !== uid));
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!vendor || !newTitle.trim() || publishing) return;
+    if (newImages.length === 0) {
+      window.alert("Please select at least 1 product image.");
+      return;
+    }
     const sellPrice = Number(newPrice) || 1000;
     const origPrice = newCompare.trim() ? Number(newCompare) : undefined;
     if (origPrice !== undefined && origPrice <= sellPrice) {
@@ -345,7 +411,7 @@ export default function SellerCenterPage() {
       price: sellPrice,
       compareAtPrice: origPrice,
       stock: Number(newStock) || 10,
-      imageFiles,
+      imageFiles: newImages.map((i) => i.file),
       warranty: newWarranty,
       isFlashDeal: newFlash,
       variantName: newVariantName,
@@ -358,8 +424,7 @@ export default function SellerCenterPage() {
       setNewCompare("");
       setNewShortDesc("");
       setNewDesc("");
-      setImageFiles([]);
-      setImagePreviews([]);
+      setNewImages([]);
       setAddModalOpen(false);
       setActiveTab("products");
       setProductsPage(1);
@@ -381,11 +446,11 @@ export default function SellerCenterPage() {
 
   const handleSaveStore = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vendor) return;
+    if (!vendor || savingStore) return;
+    setSavingStore(true);
     await updateVendorStoreProfile(
       vendor.id,
       {
-        storeName: editStoreName,
         tagline: editTagline,
         city: editCity,
         phone: editPhone,
@@ -393,7 +458,9 @@ export default function SellerCenterPage() {
       },
       editLogoFile
     );
+    setSavingStore(false);
     setEditLogoFile(null);
+    setEditLogoPreview(null);
   };
 
   // ================= AUTH & VENDOR STATUS GUARDS =================
@@ -626,21 +693,34 @@ export default function SellerCenterPage() {
       {/* Main Content */}
       <main className="flex-1 p-5 sm:p-8 overflow-y-auto">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-extrabold text-[#091322]">
-                {vendor.storeName}
-              </h1>
-              {vendor.verified && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[11px] font-extrabold">
-                  <BadgeCheck className="w-3.5 h-3.5" /> Verified
-                </span>
-              )}
+          <div className="flex items-center gap-3.5">
+            {vendor.logoUrl ? (
+              <img
+                src={vendor.logoUrl}
+                alt={vendor.storeName}
+                className="w-12 h-12 rounded-2xl object-cover border border-slate-200 bg-white shadow-xs shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-2xl bg-[#091322] text-[#38BDF8] flex items-center justify-center font-extrabold text-sm shrink-0">
+                {vendor.accentInitials}
+              </div>
+            )}
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-extrabold text-[#091322]">
+                  {vendor.storeName}
+                </h1>
+                {vendor.verified && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[11px] font-extrabold">
+                    <BadgeCheck className="w-3.5 h-3.5" /> Verified
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Commission Tier: <strong>{vendor.commissionRate}%</strong> •
+                Cloudflare R2 Media Enabled
+              </p>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Commission Tier: <strong>{vendor.commissionRate}%</strong> •
-              Cloudflare R2 Media Enabled
-            </p>
           </div>
 
           <button
@@ -1101,26 +1181,86 @@ export default function SellerCenterPage() {
           </div>
         )}
 
-        {/* SETTINGS */}
+        {/* SETTINGS (Store Logo Upload + Locked Store Name) */}
         {activeTab === "settings" && (
           <form
             onSubmit={handleSaveStore}
-            className="max-w-2xl rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-4"
+            className="max-w-2xl rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-5"
           >
             <h2 className="text-base font-extrabold text-[#091322]">
-              Storefront Profile &amp; R2 Logo
+              Storefront Profile &amp; Logo
             </h2>
+
+            {/* Store Logo Live Preview & Upload */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-2xl bg-[#F7FBFE] border border-[#22A8E3]/20">
+              {editLogoPreview || vendor.logoUrl ? (
+                <img
+                  src={editLogoPreview || vendor.logoUrl || ""}
+                  alt={vendor.storeName}
+                  className="w-20 h-20 rounded-2xl object-cover border-2 border-[#22A8E3]/40 bg-white shrink-0 shadow-sm"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-2xl bg-[#091322] text-[#38BDF8] flex items-center justify-center font-extrabold text-xl shrink-0">
+                  {vendor.accentInitials}
+                </div>
+              )}
+
+              <div className="flex-1 space-y-2">
+                <p className="text-xs font-extrabold text-[#091322]">
+                  Store Logo (Cloudflare R2)
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Upload or replace your store logo anytime — appears on your
+                  storefront, verified directory, and product pages.
+                </p>
+                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-bold cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>
+                    {editLogoFile ? editLogoFile.name : "Upload / Change Logo"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setEditLogoFile(f);
+                      setEditLogoPreview(f ? URL.createObjectURL(f) : null);
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Store Name
+              {/* Locked Store Name */}
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-slate-600 flex items-center gap-1.5 mb-1">
+                  <Lock className="w-3.5 h-3.5 text-slate-400" />
+                  Store Name (Locked)
                 </label>
                 <input
                   value={editStoreName}
-                  onChange={(e) => setEditStoreName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  disabled
+                  readOnly
+                  className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-extrabold text-slate-500 cursor-not-allowed"
                 />
+                <p className="mt-1.5 text-[11px] text-slate-500 flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-[#22A8E3] shrink-0" />
+                  <span>
+                    Only SHODEPSO Admin can rename a verified store. To request a
+                    store name change, contact{" "}
+                    <a
+                      href="mailto:support@shodepso.com?subject=Store%20Name%20Change%20Request"
+                      className="text-[#0E89C2] font-bold hover:underline"
+                    >
+                      support@shodepso.com
+                    </a>
+                    .
+                  </span>
+                </p>
               </div>
+
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
                   City
@@ -1128,16 +1268,6 @@ export default function SellerCenterPage() {
                 <input
                   value={editCity}
                   onChange={(e) => setEditCity(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Tagline
-                </label>
-                <input
-                  value={editTagline}
-                  onChange={(e) => setEditTagline(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
                 />
               </div>
@@ -1151,24 +1281,18 @@ export default function SellerCenterPage() {
                   className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
                 />
               </div>
-            </div>
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">
-                Update Store Logo (Cloudflare R2)
-              </label>
-              <label className="flex items-center justify-center gap-2 border-2 border-dashed border-[#22A8E3]/40 rounded-xl p-3 bg-[#F7FBFE] cursor-pointer hover:bg-[#EFF8FD] text-xs font-bold text-[#091322]">
-                <Upload className="w-4 h-4 text-[#22A8E3]" />
-                <span>
-                  {editLogoFile ? editLogoFile.name : "Upload New Store Logo"}
-                </span>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Tagline
+                </label>
                 <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => setEditLogoFile(e.target.files?.[0] || null)}
+                  value={editTagline}
+                  onChange={(e) => setEditTagline(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
                 />
-              </label>
+              </div>
             </div>
+
             <div>
               <label className="text-xs font-bold text-slate-600 block mb-1">
                 Description
@@ -1180,11 +1304,20 @@ export default function SellerCenterPage() {
                 className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
               />
             </div>
+
             <button
               type="submit"
-              className="px-6 py-3 rounded-2xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold transition-colors cursor-pointer"
+              disabled={savingStore}
+              className="px-6 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold inline-flex items-center gap-2 shadow-md shadow-[#22A8E3]/25 cursor-pointer disabled:opacity-60"
             >
-              Save Store Profile
+              {savingStore ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Saving &amp; Uploading Logo...
+                </>
+              ) : (
+                "Save Store Profile"
+              )}
             </button>
           </form>
         )}
@@ -1218,31 +1351,75 @@ export default function SellerCenterPage() {
             </div>
 
             <form onSubmit={handleSaveEditProduct} className="space-y-4 mt-4">
-              {/* Existing R2 Images + Remove */}
+              {/* Unified Reorderable Product Images (Existing R2 + Newly Added) */}
               <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1.5">
-                  Current R2 Images ({epKeptKeys.length})
-                </label>
-                {epKeptKeys.length > 0 && (
-                  <div className="flex flex-wrap gap-2.5 mb-2.5">
-                    {epKeptKeys.map((key) => (
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-600">
+                    Product Images ({epOrderedImages.length}) — Arrange Order
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    #1 = Cover • #2 = Hover Angle
+                  </span>
+                </div>
+
+                {epOrderedImages.length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 mb-3">
+                    {epOrderedImages.map((img, idx) => (
                       <div
-                        key={key}
-                        className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 group"
+                        key={img.uid}
+                        className={cn(
+                          "relative rounded-2xl overflow-hidden border-2 bg-[#F7FBFE]",
+                          idx === 0
+                            ? "border-[#22A8E3]"
+                            : img.type === "new"
+                            ? "border-emerald-400"
+                            : "border-slate-200"
+                        )}
                       >
                         <img
-                          src={resolveMediaUrl(key)}
+                          src={img.previewUrl}
                           alt=""
-                          className="w-full h-full object-cover"
+                          className="w-full aspect-square object-cover"
                         />
+                        {idx === 0 && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-[#22A8E3] text-white text-[9px] font-extrabold">
+                            COVER
+                          </span>
+                        )}
+                        {idx === 1 && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-[#091322]/85 text-[#38BDF8] text-[9px] font-extrabold">
+                            HOVER
+                          </span>
+                        )}
                         <button
                           type="button"
-                          onClick={() => handleRemoveExistingImage(key)}
-                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center opacity-90 hover:opacity-100 cursor-pointer"
-                          title="Remove from R2 on save"
+                          onClick={() => removeEditImage(img.uid)}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer shadow"
+                          title="Remove image"
                         >
                           <X className="w-3 h-3" />
                         </button>
+                        <div className="flex items-center justify-between bg-[#091322]/90 px-1.5 py-1 text-white">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveEditImage(idx, -1)}
+                            className="p-0.5 rounded hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                            title="Move left"
+                          >
+                            <ArrowLeft className="w-3 h-3" />
+                          </button>
+                          <span className="text-[10px] font-bold">#{idx + 1}</span>
+                          <button
+                            type="button"
+                            disabled={idx === epOrderedImages.length - 1}
+                            onClick={() => moveEditImage(idx, 1)}
+                            className="p-0.5 rounded hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                            title="Move right"
+                          >
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1250,11 +1427,7 @@ export default function SellerCenterPage() {
 
                 <label className="flex items-center justify-center gap-2 border-2 border-dashed border-[#22A8E3]/40 rounded-xl p-3 bg-[#F7FBFE] hover:bg-[#EFF8FD] cursor-pointer text-xs font-bold text-[#091322]">
                   <ImagePlus className="w-4 h-4 text-[#22A8E3]" />
-                  <span>
-                    {epNewFiles.length > 0
-                      ? `+ ${epNewFiles.length} new image(s) queued for R2`
-                      : "Add More Product Photos (R2 Upload)"}
-                  </span>
+                  <span>Add More Product Photos (R2 Upload)</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -1263,19 +1436,6 @@ export default function SellerCenterPage() {
                     onChange={handleEditFilesSelect}
                   />
                 </label>
-
-                {epNewPreviews.length > 0 && (
-                  <div className="flex gap-2 mt-2 overflow-x-auto">
-                    {epNewPreviews.map((src, i) => (
-                      <img
-                        key={i}
-                        src={src}
-                        alt=""
-                        className="w-14 h-14 rounded-xl object-cover border-2 border-[#22A8E3]"
-                      />
-                    ))}
-                  </div>
-                )}
               </div>
 
               <div>
@@ -1544,21 +1704,25 @@ export default function SellerCenterPage() {
 
             <form onSubmit={handleCreateProduct} className="space-y-4 mt-4">
               <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Product Images (Uploads to Cloudflare R2)
-                </label>
-                <label className="flex flex-col items-center justify-center gap-1.5 border-2 border-dashed border-[#22A8E3]/45 rounded-2xl p-5 bg-[#F7FBFE] hover:bg-[#EFF8FD] cursor-pointer transition-colors">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-600">
+                    Product Images ({newImages.length}) — Arrange Order
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    #1 = Cover • #2 = Hover Angle
+                  </span>
+                </div>
+                <label className="flex flex-col items-center justify-center gap-1.5 border-2 border-dashed border-[#22A8E3]/45 rounded-2xl p-4 bg-[#F7FBFE] hover:bg-[#EFF8FD] cursor-pointer transition-colors">
                   <ImagePlus className="w-6 h-6 text-[#22A8E3]" />
                   <span className="text-xs font-extrabold text-[#091322]">
-                    {imageFiles.length > 0
-                      ? `${imageFiles.length} image(s) selected`
+                    {newImages.length > 0
+                      ? `Add more photos (${newImages.length} selected)`
                       : "Click to select product photos (PNG / JPG / WebP)"}
                   </span>
                   <span className="text-[10px] text-slate-400">
-                    Select multiple photos for hover angle preview
+                    Use ← / → arrows below to reorder cover &amp; gallery images
                   </span>
                   <input
-                    required
                     type="file"
                     accept="image/*"
                     multiple
@@ -1567,15 +1731,61 @@ export default function SellerCenterPage() {
                   />
                 </label>
 
-                {imagePreviews.length > 0 && (
-                  <div className="flex gap-2 mt-2.5 overflow-x-auto pb-1">
-                    {imagePreviews.map((src) => (
-                      <img
-                        key={src}
-                        src={src}
-                        alt="Preview"
-                        className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0"
-                      />
+                {newImages.length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 mt-3">
+                    {newImages.map((img, idx) => (
+                      <div
+                        key={img.uid}
+                        className={cn(
+                          "relative rounded-2xl overflow-hidden border-2 bg-[#F7FBFE]",
+                          idx === 0 ? "border-[#22A8E3]" : "border-slate-200"
+                        )}
+                      >
+                        <img
+                          src={img.previewUrl}
+                          alt="Preview"
+                          className="w-full aspect-square object-cover"
+                        />
+                        {idx === 0 && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-[#22A8E3] text-white text-[9px] font-extrabold">
+                            COVER
+                          </span>
+                        )}
+                        {idx === 1 && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-[#091322]/85 text-[#38BDF8] text-[9px] font-extrabold">
+                            HOVER
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeNewImage(img.uid)}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer shadow"
+                          title="Remove image"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                        <div className="flex items-center justify-between bg-[#091322]/90 px-1.5 py-1 text-white">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveNewImage(idx, -1)}
+                            className="p-0.5 rounded hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                            title="Move left"
+                          >
+                            <ArrowLeft className="w-3 h-3" />
+                          </button>
+                          <span className="text-[10px] font-bold">#{idx + 1}</span>
+                          <button
+                            type="button"
+                            disabled={idx === newImages.length - 1}
+                            onClick={() => moveNewImage(idx, 1)}
+                            className="p-0.5 rounded hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                            title="Move right"
+                          >
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
                     ))}
                   </div>
                 )}

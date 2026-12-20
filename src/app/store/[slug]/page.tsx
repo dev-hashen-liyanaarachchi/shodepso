@@ -63,9 +63,17 @@ export default function VendorStorefrontPage() {
         <div className="rounded-[32px] shodepso-hero-bg text-white p-7 sm:p-9 border border-[#22A8E3]/30 shadow-xl mb-8">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex items-start sm:items-center gap-5">
-              <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-3xl shodepso-cyan-gradient text-white flex items-center justify-center text-2xl font-extrabold shadow-lg shadow-[#22A8E3]/30 shrink-0">
-                {vendor.accentInitials}
-              </div>
+              {vendor.logoUrl ? (
+                <img
+                  src={vendor.logoUrl}
+                  alt={vendor.storeName}
+                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-3xl object-cover bg-white border-2 border-[#38BDF8]/50 shadow-lg shadow-[#22A8E3]/25 shrink-0"
+                />
+              ) : (
+                <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-3xl shodepso-cyan-gradient text-white flex items-center justify-center text-2xl font-extrabold shadow-lg shadow-[#22A8E3]/30 shrink-0">
+                  {vendor.accentInitials}
+                </div>
+              )}
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-2xl sm:text-3xl font-extrabold">

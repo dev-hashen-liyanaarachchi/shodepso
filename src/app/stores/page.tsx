@@ -53,9 +53,17 @@ export default function StoresDirectoryPage() {
               >
                 <div>
                   <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-[#091322] group-hover:bg-[#22A8E3] text-[#38BDF8] group-hover:text-white flex items-center justify-center font-extrabold text-lg transition-colors shrink-0">
-                      {vendor.accentInitials}
-                    </div>
+                    {vendor.logoUrl ? (
+                      <img
+                        src={vendor.logoUrl}
+                        alt={vendor.storeName}
+                        className="w-14 h-14 rounded-2xl object-cover border border-slate-200 bg-white shrink-0"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-2xl bg-[#091322] group-hover:bg-[#22A8E3] text-[#38BDF8] group-hover:text-white flex items-center justify-center font-extrabold text-lg transition-colors shrink-0">
+                        {vendor.accentInitials}
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <h2 className="text-base font-extrabold text-[#091322] flex items-center gap-1.5 truncate">
                         {vendor.storeName}
