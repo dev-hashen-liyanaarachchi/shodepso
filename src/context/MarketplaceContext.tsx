@@ -841,6 +841,35 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     await refreshData();
     notify(`Order ${orderNumber} saved to database!`, "success");
 
+    // Send branded Order Confirmation email via Resend (noreply@shodepso.com)
+    void fetch("/api/emails/order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "order_placed",
+        to: input.customerEmail,
+        customerName: input.customerName,
+        orderNumber,
+        subtotal,
+        shippingFee: input.shippingFee,
+        total,
+        paymentMethod: input.paymentMethod,
+        shippingAddress: {
+          street: input.street,
+          city: input.city,
+          district: input.district,
+        },
+        items: itemRows.map((r) => ({
+          productTitle: r.product_title,
+          variantLabel: r.variant_label,
+          quantity: r.quantity,
+          unitPrice: r.unit_price,
+        })),
+      }),
+    }).catch(() => {
+      // non-blocking email delivery
+    });
+
     return {
       id: orderId,
       orderNumber,
@@ -1092,7 +1121,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   };
 
   const updateOrderItemStatus = async (
-    _orderId: string,
+    orderId: string,
     itemId: string,
     status: OrderItemStatus
   ) => {
@@ -1105,6 +1134,26 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       notify(error.message, "warning");
       return;
     }
+
+    const parentOrder = orders.find((o) => o.id === orderId);
+    const targetItem = parentOrder?.items.find((i) => i.id === itemId);
+    if (parentOrder && targetItem) {
+      void fetch("/api/emails/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "status_update",
+          to: parentOrder.customerEmail,
+          customerName: parentOrder.customerName,
+          orderNumber: parentOrder.orderNumber,
+          updatedProductTitle: targetItem.productTitle,
+          newStatus: status,
+        }),
+      }).catch(() => {
+        // non-blocking
+      });
+    }
+
     await refreshData();
     notify(`Order status updated to ${status.toUpperCase()}`, "success");
   };
