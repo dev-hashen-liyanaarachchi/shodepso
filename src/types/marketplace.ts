@@ -216,6 +216,8 @@ export interface ChatMessage {
   senderRole: UserRole;
   senderName: string;
   body: string;
+  deliveredAt?: string | null;
+  readAt?: string | null;
   createdAt: string;
 }
 

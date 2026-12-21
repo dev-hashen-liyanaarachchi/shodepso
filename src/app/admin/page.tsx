@@ -79,6 +79,7 @@ export default function AdminPanelPage() {
     verifyOrderPayment,
     updatePayoutStatus,
     updateReturnStatus,
+    adminUnreadCount,
     updatePlatformSettings,
   } = useMarketplace();
 
@@ -271,6 +272,7 @@ export default function AdminPanelPage() {
       id: "complaints",
       label: "Complaints & Chat",
       icon: ShieldAlert,
+      badge: adminUnreadCount,
     },
     {
       id: "payouts",
@@ -360,7 +362,7 @@ export default function AdminPanelPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-5 sm:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 p-5 sm:p-8 overflow-y-auto overflow-x-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
           <div>
             <h1 className="text-2xl font-extrabold text-[#091322]">

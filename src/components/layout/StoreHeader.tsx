@@ -36,6 +36,7 @@ export function StoreHeader() {
     cartCount,
     cartSubtotal,
     wishlist,
+    customerUnreadCount,
     setCartOpen,
     setSearchOpen,
     currentUser,
@@ -222,7 +223,7 @@ export function StoreHeader() {
               <Search className="w-4 h-4" />
             </button>
 
-            {/* Messages & Complaints Icon */}
+            {/* Messages & Complaints Icon with Live Unread Badge */}
             <Link
               href={currentUser ? "/messages" : "/auth"}
               className="relative p-2 rounded-xl hover:bg-[#EFF8FD] text-[#091322] transition-colors"
@@ -230,6 +231,11 @@ export function StoreHeader() {
               title="Messages & Admin Support"
             >
               <MessageSquare className="w-4 h-4" />
+              {customerUnreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-500 text-white text-[9px] font-extrabold flex items-center justify-center animate-pulse">
+                  {customerUnreadCount}
+                </span>
+              )}
             </Link>
 
             {/* Wishlist Icon */}
@@ -309,10 +315,17 @@ export function StoreHeader() {
                         <Link
                           href="/messages"
                           onClick={() => setAccountMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#EFF8FD] hover:text-[#091322] rounded-xl"
+                          className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#EFF8FD] hover:text-[#091322] rounded-xl"
                         >
-                          <MessageSquare className="w-4 h-4 text-[#22A8E3]" />
-                          Messages &amp; Complaints
+                          <span className="flex items-center gap-2.5">
+                            <MessageSquare className="w-4 h-4 text-[#22A8E3]" />
+                            Messages &amp; Complaints
+                          </span>
+                          {customerUnreadCount > 0 && (
+                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500 text-white">
+                              {customerUnreadCount}
+                            </span>
+                          )}
                         </Link>
                         <Link
                           href="/account?tab=wishlist"

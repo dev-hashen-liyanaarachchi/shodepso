@@ -4,7 +4,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
+  CheckCheck,
   CheckCircle2,
+  Clock,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -57,12 +60,14 @@ function mapMessage(row: any): ChatMessage {
     senderRole: row.sender_role as ChatMessage["senderRole"],
     senderName: String(row.sender_name || "User"),
     body: String(row.body || ""),
+    deliveredAt: row.delivered_at ? String(row.delivered_at) : String(row.created_at || ""),
+    readAt: row.read_at ? String(row.read_at) : null,
     createdAt: String(row.created_at || ""),
   };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-function formatTime(iso: string) {
+function formatTime(iso?: string | null) {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
@@ -74,13 +79,30 @@ function formatTime(iso: string) {
   });
 }
 
+function formatClock(iso?: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-LK", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function LiveChatPanel({
   mode,
   vendorId,
   initialConversationId,
 }: LiveChatPanelProps) {
   const supabase = useMemo(() => createClient(), []);
-  const { currentUser, notify, startAdminComplaint, orders } = useMarketplace();
+  const {
+    currentUser,
+    notify,
+    startAdminComplaint,
+    orders,
+    unreadByConversation,
+    markConversationRead,
+  } = useMarketplace();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -103,7 +125,21 @@ export function LiveChatPanel({
   const [complaintBody, setComplaintBody] = useState("");
   const [submittingComplaint, setSubmittingComplaint] = useState(false);
 
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  // Scroll ONLY inside the chat feed container — never jumps the outer browser page!
+  const feedContainerRef = useRef<HTMLDivElement | null>(null);
+  const selectedIdRef = useRef<string | null>(selectedId);
+  selectedIdRef.current = selectedId;
+
+  const scrollFeedToBottom = useCallback((instant = false) => {
+    const el = feedContainerRef.current;
+    if (!el) return;
+    requestAnimationFrame(() => {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: instant ? "auto" : "smooth",
+      });
+    });
+  }, []);
 
   useEffect(() => {
     if (initialConversationId) {
@@ -132,8 +168,11 @@ export function LiveChatPanel({
       if (!error && data) {
         const mapped = data.map(mapConversation);
         setConversations(mapped);
-        if (!selectedId && mapped.length > 0 && !initialConversationId) {
-          // On desktop auto-select first conversation
+        if (
+          !selectedIdRef.current &&
+          mapped.length > 0 &&
+          !initialConversationId
+        ) {
           if (typeof window !== "undefined" && window.innerWidth >= 1024) {
             setSelectedId(mapped[0].id);
           }
@@ -142,13 +181,13 @@ export function LiveChatPanel({
     } finally {
       setLoadingList(false);
     }
-  }, [supabase, currentUser, mode, vendorId, selectedId, initialConversationId]);
+  }, [supabase, currentUser, mode, vendorId, initialConversationId]);
 
   useEffect(() => {
     void loadConversations();
   }, [loadConversations]);
 
-  // Load messages for selected conversation
+  // Load messages for selected conversation and immediately mark incoming as Seen
   const loadMessages = useCallback(
     async (convId: string) => {
       setLoadingMsgs(true);
@@ -160,13 +199,23 @@ export function LiveChatPanel({
           .order("created_at", { ascending: true });
 
         if (!error && data) {
-          setMessages(data.map(mapMessage));
+          const mapped = data.map(mapMessage);
+          setMessages(mapped);
+          scrollFeedToBottom(true);
+
+          // Mark unread incoming messages in this thread as Seen
+          if (
+            currentUser &&
+            mapped.some((m) => m.senderId !== currentUser.id && !m.readAt)
+          ) {
+            void markConversationRead(convId);
+          }
         }
       } finally {
         setLoadingMsgs(false);
       }
     },
-    [supabase]
+    [supabase, currentUser, markConversationRead, scrollFeedToBottom]
   );
 
   useEffect(() => {
@@ -177,27 +226,44 @@ export function LiveChatPanel({
     }
   }, [selectedId, loadMessages]);
 
-  // Auto-scroll to bottom when messages change
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
-
-  // Real-time subscription for new messages in active conversation + conversation updates
+  // Real-time subscription for INSERT (new messages) & UPDATE (WhatsApp Seen ticks!)
   useEffect(() => {
     if (!currentUser) return;
 
     const channel = supabase
-      .channel(`shodepso-chat-${mode}-${currentUser.id}`)
+      .channel(`shodepso-chat-panel-${mode}-${currentUser.id}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "messages" },
         (payload) => {
           const incoming = mapMessage(payload.new);
-          if (incoming.conversationId === selectedId) {
-            setMessages((prev) =>
-              prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
-            );
+          const activeId = selectedIdRef.current;
+
+          if (incoming.conversationId === activeId) {
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === incoming.id)) return prev;
+              // Replace matching optimistic message if same sender & body
+              const optIdx = prev.findIndex(
+                (m) =>
+                  m.id.startsWith("opt-") &&
+                  m.senderId === incoming.senderId &&
+                  m.body === incoming.body
+              );
+              if (optIdx >= 0) {
+                const copy = [...prev];
+                copy[optIdx] = incoming;
+                return copy;
+              }
+              return [...prev, incoming];
+            });
+            scrollFeedToBottom(false);
+
+            // If message is from the other person and we are viewing this thread, mark Seen immediately!
+            if (incoming.senderId !== currentUser.id) {
+              void markConversationRead(activeId);
+            }
           }
+
           setConversations((prev) => {
             const exists = prev.some((c) => c.id === incoming.conversationId);
             if (!exists) {
@@ -224,6 +290,26 @@ export function LiveChatPanel({
       )
       .on(
         "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "messages" },
+        (payload) => {
+          const updated = mapMessage(payload.new);
+          if (updated.conversationId === selectedIdRef.current) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === updated.id
+                  ? {
+                      ...m,
+                      deliveredAt: updated.deliveredAt,
+                      readAt: updated.readAt,
+                    }
+                  : m
+              )
+            );
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
         { event: "*", schema: "public", table: "conversations" },
         () => {
           void loadConversations();
@@ -234,7 +320,14 @@ export function LiveChatPanel({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [supabase, currentUser, mode, selectedId, loadConversations]);
+  }, [
+    supabase,
+    currentUser,
+    mode,
+    loadConversations,
+    markConversationRead,
+    scrollFeedToBottom,
+  ]);
 
   const filteredConversations = useMemo(() => {
     if (filter === "all") return conversations;
@@ -260,8 +353,25 @@ export function LiveChatPanel({
         ? activeConversation.vendorName || currentUser.name
         : currentUser.name;
 
-    setSending(true);
+    const optId = `opt-${Date.now()}`;
+    const nowIso = new Date().toISOString();
+    const optimisticMsg: ChatMessage = {
+      id: optId,
+      conversationId: activeConversation.id,
+      senderId: currentUser.id,
+      senderRole,
+      senderName,
+      body: bodyText,
+      deliveredAt: null,
+      readAt: null,
+      createdAt: nowIso,
+    };
+
+    // Instant UI append + smooth inner-feed scroll only (ZERO outer page jump!)
+    setMessages((prev) => [...prev, optimisticMsg]);
     setDraft("");
+    setSending(true);
+    scrollFeedToBottom(false);
 
     const { data: inserted, error } = await supabase
       .from("messages")
@@ -278,15 +388,19 @@ export function LiveChatPanel({
     setSending(false);
 
     if (error || !inserted) {
+      setMessages((prev) => prev.filter((m) => m.id !== optId));
       setDraft(bodyText);
       notify(error?.message || "Failed to send message", "warning");
       return;
     }
 
     const mapped = mapMessage(inserted);
-    setMessages((prev) =>
-      prev.some((m) => m.id === mapped.id) ? prev : [...prev, mapped]
-    );
+    setMessages((prev) => {
+      const withoutOpt = prev.filter((m) => m.id !== optId);
+      return withoutOpt.some((m) => m.id === mapped.id)
+        ? withoutOpt
+        : [...withoutOpt, mapped];
+    });
     setConversations((prev) =>
       prev
         .map((c) =>
@@ -304,6 +418,7 @@ export function LiveChatPanel({
             new Date(a.lastMessageAt).getTime()
         )
     );
+    scrollFeedToBottom(false);
   };
 
   const handleUpdateStatus = async (status: ConversationStatus) => {
@@ -355,39 +470,55 @@ export function LiveChatPanel({
     );
   }, [orders, currentUser]);
 
+  const totalUnreadInList = useMemo(
+    () =>
+      conversations.reduce(
+        (sum, c) => sum + (unreadByConversation[c.id] || 0),
+        0
+      ),
+    [conversations, unreadByConversation]
+  );
+
   return (
-    <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col lg:flex-row min-h-[580px] max-h-[760px]">
+    <div className="w-full max-w-full rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col lg:flex-row h-[620px] sm:h-[660px]">
       {/* Left Pane: Conversation List */}
       <div
         className={cn(
-          "w-full lg:w-80 xl:w-96 border-b lg:border-b-0 lg:border-r border-slate-100 flex flex-col bg-[#F9FCFF]",
+          "w-full lg:w-[320px] xl:w-[350px] shrink-0 min-w-0 h-full border-b lg:border-b-0 lg:border-r border-slate-100 flex flex-col bg-[#F9FCFF]",
           selectedId ? "hidden lg:flex" : "flex"
         )}
       >
-        <div className="p-4 border-b border-slate-100 bg-white space-y-3">
+        <div className="p-4 border-b border-slate-100 bg-white space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-sm font-extrabold text-[#091322] flex items-center gap-1.5">
                 {mode === "admin" ? (
-                  <ShieldAlert className="w-4 h-4 text-[#22A8E3]" />
+                  <ShieldAlert className="w-4 h-4 text-[#22A8E3] shrink-0" />
                 ) : (
-                  <MessageSquare className="w-4 h-4 text-[#22A8E3]" />
+                  <MessageSquare className="w-4 h-4 text-[#22A8E3] shrink-0" />
                 )}
-                {mode === "admin"
-                  ? "Complaints & Support Desk"
-                  : mode === "vendor"
-                  ? "Customer Store Inbox"
-                  : "My Messages & Complaints"}
+                <span className="truncate">
+                  {mode === "admin"
+                    ? "Complaints & Support Desk"
+                    : mode === "vendor"
+                    ? "Customer Store Inbox"
+                    : "My Messages & Complaints"}
+                </span>
+                {totalUnreadInList > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#22A8E3] text-white text-[10px] font-extrabold shrink-0">
+                    {totalUnreadInList}
+                  </span>
+                )}
               </h2>
               <p className="text-[11px] text-slate-500">
-                Real-time Supabase Live Chat
+                Real-time Live Chat • Seen &amp; Delivered Receipts
               </p>
             </div>
             <button
               type="button"
               onClick={() => void loadConversations()}
               title="Refresh chats"
-              className="p-2 rounded-xl bg-[#EFF8FD] hover:bg-[#dff2fc] text-[#0E89C2] cursor-pointer"
+              className="p-2 rounded-xl bg-[#EFF8FD] hover:bg-[#dff2fc] text-[#0E89C2] cursor-pointer shrink-0"
             >
               <RefreshCw
                 className={cn("w-3.5 h-3.5", loadingList && "animate-spin")}
@@ -438,7 +569,7 @@ export function LiveChatPanel({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden divide-y divide-slate-100">
           {loadingList && conversations.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
               Loading conversations...
@@ -461,6 +592,7 @@ export function LiveChatPanel({
             filteredConversations.map((conv) => {
               const isSelected = conv.id === selectedId;
               const isComplaint = conv.conversationType === "admin_complaint";
+              const unreadCount = unreadByConversation[conv.id] || 0;
               const title =
                 mode === "customer"
                   ? isComplaint
@@ -474,14 +606,16 @@ export function LiveChatPanel({
                   type="button"
                   onClick={() => setSelectedId(conv.id)}
                   className={cn(
-                    "w-full text-left p-4 transition-colors cursor-pointer space-y-1.5",
+                    "w-full text-left p-3.5 transition-colors cursor-pointer space-y-1.5 min-w-0",
                     isSelected
                       ? "bg-[#EFF8FD] border-l-4 border-[#22A8E3]"
+                      : unreadCount > 0
+                      ? "bg-[#F2FAFF] hover:bg-[#E7F5FE] border-l-4 border-emerald-400"
                       : "hover:bg-white"
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#091322] truncate">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#091322] truncate min-w-0">
                       {isComplaint ? (
                         <ShieldAlert className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                       ) : (
@@ -489,16 +623,23 @@ export function LiveChatPanel({
                       )}
                       <span className="truncate">{title}</span>
                     </span>
-                    <span
-                      className={cn(
-                        "px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0",
-                        conv.status === "open"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-slate-200 text-slate-600"
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {unreadCount > 0 && (
+                        <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-xs">
+                          {unreadCount}
+                        </span>
                       )}
-                    >
-                      {conv.status}
-                    </span>
+                      <span
+                        className={cn(
+                          "px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase",
+                          conv.status === "open"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-slate-200 text-slate-600"
+                        )}
+                      >
+                        {conv.status}
+                      </span>
+                    </div>
                   </div>
 
                   <p className="text-[11px] font-bold text-[#0E89C2] truncate">
@@ -511,8 +652,15 @@ export function LiveChatPanel({
                     </span>
                   )}
 
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <p className="text-[11px] text-slate-500 truncate">
+                  <div className="flex items-center justify-between gap-2 pt-0.5 min-w-0">
+                    <p
+                      className={cn(
+                        "text-[11px] truncate min-w-0",
+                        unreadCount > 0
+                          ? "font-extrabold text-[#091322]"
+                          : "text-slate-500"
+                      )}
+                    >
                       {conv.lastMessage || "Start chatting..."}
                     </p>
                     <span className="text-[10px] text-slate-400 shrink-0">
@@ -526,10 +674,10 @@ export function LiveChatPanel({
         </div>
       </div>
 
-      {/* Right Pane: Active Thread */}
+      {/* Right Pane: Active Thread (strict min-w-0 & inner scroll so page NEVER jumps or overflows!) */}
       <div
         className={cn(
-          "flex-1 flex flex-col bg-white min-h-[480px]",
+          "flex-1 min-w-0 h-full flex flex-col bg-white overflow-hidden",
           selectedId ? "flex" : "hidden lg:flex"
         )}
       >
@@ -542,8 +690,8 @@ export function LiveChatPanel({
               Select a conversation to start chatting
             </h3>
             <p className="text-xs text-slate-500 max-w-sm">
-              All messages are synced live with Supabase Realtime so customers,
-              verified sellers, and SHODEPSO Admin stay connected instantly.
+              All messages sync live with instant Delivered &amp; Seen receipts
+              so customers, verified sellers, and SHODEPSO Admin stay connected.
             </p>
             {mode === "customer" && (
               <button
@@ -558,17 +706,17 @@ export function LiveChatPanel({
         ) : (
           <>
             {/* Thread Header */}
-            <div className="px-5 py-3.5 border-b border-slate-100 bg-[#091322] text-white flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 bg-[#091322] text-white flex items-center justify-between gap-3 shrink-0 min-w-0">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 <button
                   type="button"
                   onClick={() => setSelectedId(null)}
-                  className="lg:hidden p-1.5 rounded-lg bg-white/10 text-white cursor-pointer"
+                  className="lg:hidden p-1.5 rounded-lg bg-white/10 text-white cursor-pointer shrink-0"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <h3 className="text-sm font-extrabold truncate">
                       {mode === "customer"
                         ? activeConversation.conversationType ===
@@ -578,7 +726,7 @@ export function LiveChatPanel({
                         : `${activeConversation.customerName} (${activeConversation.customerEmail})`}
                     </h3>
                     {activeConversation.orderNumber && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#22A8E3]/25 text-[#38BDF8] text-[10px] font-extrabold">
+                      <span className="px-2 py-0.5 rounded-full bg-[#22A8E3]/25 text-[#38BDF8] text-[10px] font-extrabold shrink-0">
                         {activeConversation.orderNumber}
                       </span>
                     )}
@@ -589,12 +737,12 @@ export function LiveChatPanel({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {activeConversation.status === "open" ? (
                   <button
                     type="button"
                     onClick={() => void handleUpdateStatus("resolved")}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-extrabold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" /> Mark Resolved
                   </button>
@@ -602,16 +750,19 @@ export function LiveChatPanel({
                   <button
                     type="button"
                     onClick={() => void handleUpdateStatus("open")}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 text-[11px] font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 text-[11px] font-bold cursor-pointer whitespace-nowrap"
                   >
-                    Re-open Thread
+                    Re-open
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Messages Feed */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#F7FBFE]">
+            {/* Messages Feed (ONLY this container scrolls!) */}
+            <div
+              ref={feedContainerRef}
+              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-3 bg-[#F7FBFE]"
+            >
               {loadingMsgs ? (
                 <div className="py-12 text-center text-xs text-slate-400">
                   Loading messages...
@@ -628,6 +779,9 @@ export function LiveChatPanel({
               ) : (
                 messages.map((msg) => {
                   const isMine = msg.senderId === currentUser?.id;
+                  const isOptimistic = msg.id.startsWith("opt-");
+                  const isSeen = Boolean(msg.readAt);
+                  const isDelivered = !isOptimistic && Boolean(msg.deliveredAt || msg.createdAt);
                   const roleLabel =
                     msg.senderRole === "admin"
                       ? "SHODEPSO Admin"
@@ -639,7 +793,7 @@ export function LiveChatPanel({
                     <div
                       key={msg.id}
                       className={cn(
-                        "flex flex-col max-w-[82%]",
+                        "flex flex-col max-w-[86%] sm:max-w-[76%] min-w-0",
                         isMine ? "ml-auto items-end" : "mr-auto items-start"
                       )}
                     >
@@ -661,7 +815,7 @@ export function LiveChatPanel({
 
                       <div
                         className={cn(
-                          "px-4 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap shadow-xs",
+                          "px-4 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] shadow-xs max-w-full",
                           isMine
                             ? "shodepso-cyan-gradient text-white rounded-br-sm"
                             : msg.senderRole === "admin"
@@ -669,23 +823,57 @@ export function LiveChatPanel({
                             : "bg-white border border-slate-200/80 text-[#091322] rounded-bl-sm"
                         )}
                       >
-                        {msg.body}
+                        <p>{msg.body}</p>
+                        <div
+                          className={cn(
+                            "flex items-center justify-end gap-1 mt-1 text-[10px]",
+                            isMine
+                              ? "text-white/80"
+                              : msg.senderRole === "admin"
+                              ? "text-sky-200/70"
+                              : "text-slate-400"
+                          )}
+                        >
+                          <span>{formatClock(msg.createdAt)}</span>
+                          {isMine && (
+                            <span
+                              title={
+                                isOptimistic
+                                  ? "Sending..."
+                                  : isSeen
+                                  ? `Seen at ${formatTime(msg.readAt)}`
+                                  : "Delivered"
+                              }
+                              className="inline-flex items-center gap-0.5 ml-0.5"
+                            >
+                              {isOptimistic ? (
+                                <Clock className="w-3 h-3 opacity-70" />
+                              ) : isSeen ? (
+                                <>
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#091322] bg-white/95 rounded-full p-0.5" />
+                                  <span className="text-[9px] font-extrabold text-white">
+                                    Seen
+                                  </span>
+                                </>
+                              ) : isDelivered ? (
+                                <CheckCheck className="w-3.5 h-3.5 text-white/75" />
+                              ) : (
+                                <Check className="w-3 h-3 text-white/70" />
+                              )}
+                            </span>
+                          )}
+                        </div>
                       </div>
-
-                      <span className="text-[10px] text-slate-400 mt-1 px-1">
-                        {formatTime(msg.createdAt)}
-                      </span>
                     </div>
                   );
                 })
               )}
-              <div ref={messagesEndRef} />
             </div>
 
             {/* Composer */}
             <form
               onSubmit={handleSendMessage}
-              className="p-3.5 border-t border-slate-100 bg-white flex items-center gap-2"
+              className="p-3 sm:p-3.5 border-t border-slate-100 bg-white flex items-center gap-2 shrink-0 min-w-0"
             >
               <input
                 type="text"
@@ -697,14 +885,14 @@ export function LiveChatPanel({
                     ? "This thread is closed."
                     : "Write a message..."
                 }
-                className="flex-1 rounded-xl border border-slate-200 bg-[#F7FBFE] px-4 py-2.5 text-xs font-medium text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-[#F7FBFE] px-4 py-2.5 text-xs font-medium text-[#091322] focus:outline-none focus:border-[#22A8E3]"
               />
               <button
                 type="submit"
                 disabled={
                   !draft.trim() || sending || activeConversation.status === "closed"
                 }
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 Send

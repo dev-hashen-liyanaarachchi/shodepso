@@ -199,6 +199,11 @@ interface MarketplaceContextValue {
   ) => Promise<boolean>;
 
   // Live Chat & Admin Complaints
+  unreadByConversation: Record<string, number>;
+  customerUnreadCount: number;
+  adminUnreadCount: number;
+  getVendorUnreadCount: (vendorId: string) => number;
+  markConversationRead: (conversationId: string) => Promise<void>;
   startVendorChat: (input: {
     vendorId: string;
     vendorName: string;
@@ -417,6 +422,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [cart, setCart] = useState<CartItem[]>([]);
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [followedVendorIds, setFollowedVendorIds] = useState<string[]>([]);
+
+  // Live Chat Unread Tracking (Synced via Supabase Realtime)
+  const [chatConvsMeta, setChatConvsMeta] = useState<
+    {
+      id: string;
+      conversationType: string;
+      customerId: string;
+      vendorId: string | null;
+    }[]
+  >([]);
+  const [unreadMsgs, setUnreadMsgs] = useState<
+    { id: string; conversationId: string; senderId: string }[]
+  >([]);
 
   // Ephemeral UI overlays
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -776,6 +794,178 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const getVendorById = (id: string) => vendors.find((v) => v.id === id);
   const getProductById = (id: string) => products.find((p) => p.id === id);
+
+  // Sync live unread chat message counts & real-time incoming alerts
+  const refreshUnreadChats = useCallback(
+    async (userId: string) => {
+      const [convsRes, msgsRes] = await Promise.all([
+        supabase
+          .from("conversations")
+          .select("id, conversation_type, customer_id, vendor_id"),
+        supabase
+          .from("messages")
+          .select("id, conversation_id, sender_id")
+          .neq("sender_id", userId)
+          .is("read_at", null),
+      ]);
+
+      if (!convsRes.error && convsRes.data) {
+        setChatConvsMeta(
+          convsRes.data.map((c: Record<string, unknown>) => ({
+            id: String(c.id),
+            conversationType: String(c.conversation_type || "vendor_chat"),
+            customerId: String(c.customer_id || ""),
+            vendorId: c.vendor_id ? String(c.vendor_id) : null,
+          }))
+        );
+      }
+
+      if (!msgsRes.error && msgsRes.data) {
+        setUnreadMsgs(
+          msgsRes.data.map((m: Record<string, unknown>) => ({
+            id: String(m.id),
+            conversationId: String(m.conversation_id),
+            senderId: String(m.sender_id),
+          }))
+        );
+      }
+    },
+    [supabase]
+  );
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setChatConvsMeta([]);
+      setUnreadMsgs([]);
+      return;
+    }
+
+    const uid = currentUser.id;
+    void refreshUnreadChats(uid);
+
+    const channel = supabase
+      .channel(`shodepso-global-unread-${uid}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages" },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const msgId = String(row.id || "");
+          const convId = String(row.conversation_id || "");
+          const senderId = String(row.sender_id || "");
+          if (!msgId || !convId || senderId === uid) return;
+
+          setUnreadMsgs((prev) =>
+            prev.some((m) => m.id === msgId)
+              ? prev
+              : [...prev, { id: msgId, conversationId: convId, senderId }]
+          );
+
+          setChatConvsMeta((prev) => {
+            if (!prev.some((c) => c.id === convId)) {
+              void refreshUnreadChats(uid);
+            }
+            return prev;
+          });
+
+          const senderName = String(row.sender_name || "New Message");
+          const snippet = String(row.body || "").slice(0, 60);
+          notify(`New message from ${senderName}: "${snippet}"`, "info");
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "messages" },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const msgId = String(row.id || "");
+          if (msgId && row.read_at) {
+            setUnreadMsgs((prev) => prev.filter((m) => m.id !== msgId));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "conversations" },
+        () => {
+          void refreshUnreadChats(uid);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, currentUser?.id, refreshUnreadChats, notify]);
+
+  const unreadByConversation = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const m of unreadMsgs) {
+      counts[m.conversationId] = (counts[m.conversationId] || 0) + 1;
+    }
+    return counts;
+  }, [unreadMsgs]);
+
+  const customerUnreadCount = useMemo(() => {
+    if (!currentUser) return 0;
+    const customerConvIds = new Set(
+      chatConvsMeta
+        .filter((c) => c.customerId === currentUser.id)
+        .map((c) => c.id)
+    );
+    return unreadMsgs.filter((m) => customerConvIds.has(m.conversationId))
+      .length;
+  }, [chatConvsMeta, unreadMsgs, currentUser]);
+
+  const getVendorUnreadCount = useCallback(
+    (vendorId: string) => {
+      if (!vendorId) return 0;
+      const vendorConvIds = new Set(
+        chatConvsMeta
+          .filter(
+            (c) =>
+              c.conversationType === "vendor_chat" && c.vendorId === vendorId
+          )
+          .map((c) => c.id)
+      );
+      return unreadMsgs.filter((m) => vendorConvIds.has(m.conversationId))
+        .length;
+    },
+    [chatConvsMeta, unreadMsgs]
+  );
+
+  const adminUnreadCount = useMemo(() => {
+    const adminConvIds = new Set(
+      chatConvsMeta
+        .filter((c) => c.conversationType === "admin_complaint")
+        .map((c) => c.id)
+    );
+    return unreadMsgs.filter((m) => adminConvIds.has(m.conversationId)).length;
+  }, [chatConvsMeta, unreadMsgs]);
+
+  const markConversationRead = useCallback(
+    async (conversationId: string) => {
+      if (!currentUser || !conversationId) return;
+      // Optimistically clear local unread count immediately
+      setUnreadMsgs((prev) =>
+        prev.filter((m) => m.conversationId !== conversationId)
+      );
+
+      // Call fast atomic RPC (fallback to direct update if RPC not yet installed)
+      const { error } = await supabase.rpc("mark_conversation_read", {
+        target_conv_id: conversationId,
+      });
+      if (error) {
+        await supabase
+          .from("messages")
+          .update({ read_at: new Date().toISOString() })
+          .eq("conversation_id", conversationId)
+          .neq("sender_id", currentUser.id)
+          .is("read_at", null);
+      }
+    },
+    [supabase, currentUser]
+  );
 
   // Check if the signed-in user actually purchased this product (non-cancelled)
   const hasPurchasedProduct = useCallback(
@@ -2492,6 +2682,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         cancelOrderItem,
         sellerCancelOrderItem,
         requestReturn,
+        unreadByConversation,
+        customerUnreadCount,
+        adminUnreadCount,
+        getVendorUnreadCount,
+        markConversationRead,
         startVendorChat,
         startAdminComplaint,
         applyAsVendor,

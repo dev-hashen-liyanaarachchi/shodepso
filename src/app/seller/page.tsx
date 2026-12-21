@@ -95,6 +95,7 @@ export default function SellerCenterPage() {
     updateOrderItemStatus,
     sellerCancelOrderItem,
     updateReturnStatus,
+    getVendorUnreadCount,
     requestPayout,
     updateVendorStoreProfile,
   } = useMarketplace();
@@ -633,7 +634,12 @@ export default function SellerCenterPage() {
       icon: RotateCcw,
       badge: pendingReturnsCount,
     },
-    { id: "messages", label: "Customer Chat", icon: MessageSquare },
+    {
+      id: "messages",
+      label: "Customer Chat",
+      icon: MessageSquare,
+      badge: getVendorUnreadCount(vendor.id),
+    },
     { id: "payouts", label: "Earnings & Payouts", icon: Wallet },
     { id: "settings", label: "Store Settings", icon: Settings },
   ];
@@ -748,7 +754,7 @@ export default function SellerCenterPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-5 sm:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 p-5 sm:p-8 overflow-y-auto overflow-x-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
           <div className="flex items-center gap-3.5">
             {vendor.logoUrl ? (

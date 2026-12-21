@@ -52,6 +52,7 @@ function AccountHubContent() {
     addReview,
     deleteReview,
     hasReviewedProduct,
+    customerUnreadCount,
   } = useMarketplace();
 
   const [activeTab, setActiveTab] = useState<AccountTab>(
@@ -275,10 +276,17 @@ function AccountHubContent() {
 
               <Link
                 href="/messages"
-                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-300 hover:bg-white/10 hover:text-white transition-all"
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-300 hover:bg-white/10 hover:text-white transition-all"
               >
-                <MessageSquare className="w-4 h-4 text-[#38BDF8]" />
-                Messages &amp; Complaints
+                <span className="flex items-center gap-2.5">
+                  <MessageSquare className="w-4 h-4 text-[#38BDF8]" />
+                  Messages &amp; Complaints
+                </span>
+                {customerUnreadCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold">
+                    {customerUnreadCount}
+                  </span>
+                )}
               </Link>
 
               <button
