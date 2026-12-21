@@ -13,24 +13,42 @@ const SHOP_PAGE_SIZE = 9;
 
 function ShopContent() {
   const searchParams = useSearchParams();
-  const initialCategory = searchParams.get("category") || "all";
-  const initialFlash = searchParams.get("flash") === "true";
-  const initialWishlist = searchParams.get("wishlist") === "true";
-  const initialQuery = searchParams.get("q") || "";
+  const paramCategory = searchParams.get("category") || "all";
+  const paramFlash = searchParams.get("flash") === "true";
+  const paramWishlist = searchParams.get("wishlist") === "true";
+  const paramQuery = searchParams.get("q") || "";
 
   const { products, categories, vendors, wishlist } = useMarketplace();
 
-  const [query, setQuery] = useState(initialQuery);
-  const [category, setCategory] = useState(initialCategory);
+  const catalogMaxPrice = useMemo(() => {
+    const highest = products.reduce(
+      (max, p) => (p.price > max ? p.price : max),
+      0
+    );
+    return Math.max(500000, Math.ceil(highest / 50000) * 50000);
+  }, [products]);
+
+  const [query, setQuery] = useState(paramQuery);
+  const [category, setCategory] = useState(paramCategory);
   const [vendorId, setVendorId] = useState("all");
-  const [maxPrice, setMaxPrice] = useState(350000);
-  const [flashOnly, setFlashOnly] = useState(initialFlash);
-  const [wishlistOnly, setWishlistOnly] = useState(initialWishlist);
+  // null = Any Price (never hides expensive products like Rs. 500,000+ phones!)
+  const [maxPrice, setMaxPrice] = useState<number | null>(null);
+  const [flashOnly, setFlashOnly] = useState(paramFlash);
+  const [wishlistOnly, setWishlistOnly] = useState(paramWishlist);
   const [freeShippingOnly, setFreeShippingOnly] = useState(false);
   const [sortBy, setSortBy] = useState<"featured" | "price_asc" | "price_desc" | "rating">(
     "featured"
   );
   const [page, setPage] = useState(1);
+
+  // Sync filters whenever URL query params change (e.g., Marketplace <-> Drops <-> Explore Categories)
+  useEffect(() => {
+    setCategory(paramCategory);
+    setFlashOnly(paramFlash);
+    setWishlistOnly(paramWishlist);
+    if (paramQuery) setQuery(paramQuery);
+    setPage(1);
+  }, [paramCategory, paramFlash, paramWishlist, paramQuery]);
 
   useEffect(() => {
     setPage(1);
@@ -44,7 +62,7 @@ function ShopContent() {
       if (p.status !== "active") return false;
       if (category !== "all" && p.categorySlug !== category) return false;
       if (vendorId !== "all" && p.vendorId !== vendorId) return false;
-      if (p.price > maxPrice) return false;
+      if (maxPrice !== null && p.price > maxPrice) return false;
       if (flashOnly && !p.isFlashDeal) return false;
       if (wishlistOnly && !wishlist.includes(p.id)) return false;
       if (freeShippingOnly && !p.freeShipping) return false;
@@ -80,7 +98,7 @@ function ShopContent() {
     setQuery("");
     setCategory("all");
     setVendorId("all");
-    setMaxPrice(350000);
+    setMaxPrice(null);
     setFlashOnly(false);
     setWishlistOnly(false);
     setFreeShippingOnly(false);
@@ -172,23 +190,26 @@ function ShopContent() {
               </select>
             </div>
 
-            {/* Max Price Slider */}
+            {/* Max Price Slider (Dynamic Ceiling — Defaults to Any Price) */}
             <div>
               <div className="flex items-center justify-between text-xs mb-2">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
                   Max Price
                 </span>
                 <span className="font-extrabold text-[#0E89C2] tabular-nums">
-                  {formatLKR(maxPrice)}
+                  {maxPrice === null ? "Any Price" : formatLKR(maxPrice)}
                 </span>
               </div>
               <input
                 type="range"
                 min={5000}
-                max={350000}
+                max={catalogMaxPrice}
                 step={5000}
-                value={maxPrice}
-                onChange={(e) => setMaxPrice(Number(e.target.value))}
+                value={maxPrice ?? catalogMaxPrice}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setMaxPrice(val >= catalogMaxPrice ? null : val);
+                }}
                 className="w-full accent-[#22A8E3]"
               />
             </div>

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ChevronDown,
   Compass,
@@ -27,8 +27,53 @@ import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { cn, formatLKR } from "@/lib/utils";
 
-export function StoreHeader() {
+const NAV_LINKS = [
+  { href: "/", label: "Discover" },
+  { href: "/shop", label: "Marketplace" },
+  { href: "/shop?flash=true", label: "Drops", icon: Zap },
+  { href: "/stores", label: "Stores" },
+  { href: "/orders", label: "Track" },
+];
+
+function DesktopNavPills() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const isFlashRoute =
+    pathname === "/shop" && searchParams.get("flash") === "true";
+
+  return (
+    <nav className="hidden xl:flex items-center gap-1 bg-[#F2F9FD] p-1 rounded-xl border border-[#22A8E3]/10">
+      {NAV_LINKS.map((link) => {
+        const isActive =
+          link.href === "/shop?flash=true"
+            ? isFlashRoute
+            : link.href === "/shop"
+            ? pathname === "/shop" && !isFlashRoute
+            : pathname === link.href;
+        const Icon = link.icon;
+        return (
+          <Link
+            key={link.href}
+            href={link.href}
+            className={cn(
+              "inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+              isActive
+                ? "bg-[#091322] text-white shadow-sm"
+                : "text-slate-600 hover:text-[#091322] hover:bg-white/80"
+            )}
+          >
+            {Icon && (
+              <Icon className="w-3 h-3 text-[#22A8E3] fill-current" />
+            )}
+            {link.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function StoreHeader() {
   const router = useRouter();
   const {
     settings,
@@ -47,13 +92,7 @@ export function StoreHeader() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const navLinks = [
-    { href: "/", label: "Discover" },
-    { href: "/shop", label: "Marketplace" },
-    { href: "/shop?flash=true", label: "Drops", icon: Zap },
-    { href: "/stores", label: "Stores" },
-    { href: "/orders", label: "Track" },
-  ];
+  const navLinks = NAV_LINKS;
 
   const handleSignOut = async () => {
     setAccountMenuOpen(false);
@@ -173,45 +212,26 @@ export function StoreHeader() {
           </div>
 
           {/* Center: Sleek Navigation Pills */}
-          <nav className="hidden xl:flex items-center gap-1 bg-[#F2F9FD] p-1 rounded-xl border border-[#22A8E3]/10">
-            {navLinks.map((link) => {
-              const isActive = pathname === link.href;
-              const Icon = link.icon;
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={cn(
-                    "inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
-                    isActive
-                      ? "bg-[#091322] text-white shadow-sm"
-                      : "text-slate-600 hover:text-[#091322] hover:bg-white/80"
-                  )}
-                >
-                  {Icon && (
-                    <Icon className="w-3 h-3 text-[#22A8E3] fill-current" />
-                  )}
-                  {link.label}
-                </Link>
-              );
-            })}
-          </nav>
+          <Suspense
+            fallback={
+              <div className="hidden xl:flex items-center gap-1 bg-[#F2F9FD] p-1 rounded-xl border border-[#22A8E3]/10 h-9 w-80" />
+            }
+          >
+            <DesktopNavPills />
+          </Suspense>
 
           {/* Right Cluster */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {/* Compact Command-K Pill */}
+            {/* Clean Search Pill */}
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="hidden sm:flex items-center gap-2.5 bg-[#F2F9FD] hover:bg-[#E6F5FC] border border-[#22A8E3]/25 hover:border-[#22A8E3] rounded-xl px-3 py-1.5 text-xs text-slate-500 transition-all cursor-pointer"
+              className="hidden sm:flex items-center gap-2 bg-[#F2F9FD] hover:bg-[#E6F5FC] border border-[#22A8E3]/25 hover:border-[#22A8E3] rounded-xl px-3.5 py-1.5 text-xs text-slate-500 transition-all cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 text-[#22A8E3]" />
-              <span className="hidden md:inline max-w-[140px] lg:max-w-[170px] truncate">
-                Search anything...
+              <span className="hidden md:inline max-w-[150px] lg:max-w-[180px] truncate">
+                Search products &amp; stores...
               </span>
-              <kbd className="px-1.5 py-0.5 text-[10px] font-bold text-[#091322] bg-white rounded-md border border-slate-200">
-                ⌘K
-              </kbd>
             </button>
 
             <button
