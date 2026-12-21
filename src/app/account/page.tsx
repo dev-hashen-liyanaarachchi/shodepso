@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
 import { Pagination } from "@/components/ui/Pagination";
+import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { cn, formatLKR, SRI_LANKA_DISTRICTS } from "@/lib/utils";
 
@@ -843,57 +844,52 @@ function AccountHubContent() {
                       .map((rr) => (
                         <div
                           key={rr.id}
-                          className="rounded-2xl border border-slate-200 bg-[#F9FCFE] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                          className="rounded-2xl border border-slate-200 bg-[#F9FCFE] p-4 sm:p-5 space-y-3"
                         >
-                          <div className="flex items-center gap-3.5">
-                            <img
-                              src={rr.productImage}
-                              alt={rr.productTitle}
-                              className="w-14 h-14 rounded-xl object-cover bg-white shrink-0"
-                            />
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-extrabold text-[#0E89C2]">
-                                  {rr.orderNumber}
-                                </span>
-                                <span
-                                  className={cn(
-                                    "px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
-                                    rr.requestType === "cancellation"
-                                      ? "bg-rose-50 text-rose-700"
-                                      : "bg-amber-50 text-amber-800"
-                                  )}
-                                >
-                                  {rr.requestType}
-                                </span>
-                                <span className="text-[11px] text-slate-400">
-                                  {rr.createdAt}
-                                </span>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-center gap-3.5">
+                              <img
+                                src={rr.productImage}
+                                alt={rr.productTitle}
+                                className="w-14 h-14 rounded-xl object-cover bg-white border border-slate-100 shrink-0"
+                              />
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-xs font-extrabold text-[#0E89C2]">
+                                    {rr.orderNumber}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      "px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
+                                      rr.requestType === "cancellation"
+                                        ? "bg-rose-50 text-rose-700"
+                                        : "bg-amber-50 text-amber-800"
+                                    )}
+                                  >
+                                    {rr.requestType}
+                                  </span>
+                                  <span className="text-[11px] text-slate-400">
+                                    {rr.createdAt}
+                                  </span>
+                                </div>
+                                <p className="text-xs font-extrabold text-[#091322] mt-1">
+                                  {rr.productTitle}
+                                </p>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                  Reason: {rr.reason} •{" "}
+                                  <strong className="text-[#091322]">
+                                    {formatLKR(rr.amount)}
+                                  </strong>
+                                </p>
                               </div>
-                              <p className="text-xs font-extrabold text-[#091322] mt-1">
-                                {rr.productTitle}
-                              </p>
-                              <p className="text-[11px] text-slate-500 mt-0.5">
-                                Reason: {rr.reason} •{" "}
-                                <strong className="text-[#091322]">
-                                  {formatLKR(rr.amount)}
-                                </strong>
-                              </p>
                             </div>
                           </div>
 
-                          <span
-                            className={cn(
-                              "px-3 py-1 rounded-full text-[10px] font-extrabold uppercase w-fit shrink-0",
-                              rr.status === "refunded" || rr.status === "approved"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : rr.status === "rejected"
-                                ? "bg-rose-50 text-rose-700"
-                                : "bg-[#EFF8FD] text-[#0E89C2]"
-                            )}
-                          >
-                            {rr.status}
-                          </span>
+                          {/* Visual Step-by-Step Progress Chain */}
+                          <ReturnStatusChain
+                            status={rr.status}
+                            requestType={rr.requestType}
+                          />
                         </div>
                       ))}
                   </div>

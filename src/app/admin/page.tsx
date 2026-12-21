@@ -43,6 +43,7 @@ import {
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
 import { Pagination } from "@/components/ui/Pagination";
+import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { cn, formatLKR } from "@/lib/utils";
 
@@ -899,59 +900,63 @@ export default function AdminPanelPage() {
                 {returnRequests.map((rr) => (
                   <div
                     key={rr.id}
-                    className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#F9FCFE]"
+                    className="p-5 space-y-3 hover:bg-[#F9FCFE]"
                   >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-extrabold text-[#0E89C2]">
-                          {rr.orderNumber}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#091322] text-[10px] font-extrabold uppercase">
-                          {rr.requestType}
-                        </span>
-                        <span className="text-xs font-extrabold text-[#091322]">
-                          {formatLKR(rr.amount)}
-                        </span>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-extrabold text-[#0E89C2]">
+                            {rr.orderNumber}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#091322] text-[10px] font-extrabold uppercase">
+                            {rr.requestType}
+                          </span>
+                          <span className="text-xs font-extrabold text-[#091322]">
+                            {formatLKR(rr.amount)}
+                          </span>
+                        </div>
+                        <p className="text-xs font-bold text-[#091322] mt-1">
+                          {rr.productTitle}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Reason: {rr.reason} • {rr.createdAt}
+                        </p>
                       </div>
-                      <p className="text-xs font-bold text-[#091322] mt-1">
-                        {rr.productTitle}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        Reason: {rr.reason} • {rr.createdAt}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
-                        {rr.status}
-                      </span>
-                      {rr.status === "pending" && (
-                        <>
+                      <div className="flex items-center gap-2">
+                        {rr.requestType === "return" && rr.status === "pending" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => updateReturnStatus(rr.id, "approved")}
+                              className="px-3 py-1.5 rounded-xl shodepso-cyan-gradient text-white text-[11px] font-extrabold cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateReturnStatus(rr.id, "rejected")}
+                              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {rr.requestType === "return" && rr.status === "approved" && (
                           <button
                             type="button"
-                            onClick={() => updateReturnStatus(rr.id, "approved")}
-                            className="px-3 py-1.5 rounded-xl shodepso-cyan-gradient text-white text-[11px] font-extrabold cursor-pointer"
+                            onClick={() => updateReturnStatus(rr.id, "refunded")}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold cursor-pointer"
                           >
-                            Approve
+                            Mark Refunded
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => updateReturnStatus(rr.id, "rejected")}
-                            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
-                          >
-                            Reject
-                          </button>
-                        </>
-                      )}
-                      {rr.status === "approved" && (
-                        <button
-                          type="button"
-                          onClick={() => updateReturnStatus(rr.id, "refunded")}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold cursor-pointer"
-                        >
-                          Mark Refunded
-                        </button>
-                      )}
+                        )}
+                      </div>
                     </div>
+
+                    <ReturnStatusChain
+                      status={rr.status}
+                      requestType={rr.requestType}
+                    />
                   </div>
                 ))}
               </div>
