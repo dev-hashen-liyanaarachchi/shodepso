@@ -175,10 +175,10 @@ export function QuickViewModal() {
           <div className="mt-6 flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => {
-                addToCart(product.id, variantLabel, 1);
+              onClick={async () => {
+                const ok = await addToCart(product.id, variantLabel, 1);
                 setQuickViewProductId(null);
-                setCartOpen(true);
+                if (ok) setCartOpen(true);
               }}
               className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold shadow-lg shadow-[#22A8E3]/25 cursor-pointer"
             >

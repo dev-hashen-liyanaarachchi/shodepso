@@ -23,6 +23,7 @@ import { cn, formatLKR, SRI_LANKA_DISTRICTS } from "@/lib/utils";
 
 export default function CheckoutPage() {
   const {
+    authLoading,
     cart,
     cartSubtotal,
     currentUser,
@@ -49,7 +50,18 @@ export default function CheckoutPage() {
       setCustomerName((prev) => prev || currentUser.name);
       setCustomerEmail((prev) => prev || currentUser.email);
       if (currentUser.phone) setCustomerPhone(currentUser.phone);
-      if (currentUser.city) setCity((prev) => prev || currentUser.city || "");
+      if (currentUser.defaultAddress) {
+        setStreet((prev) => prev || currentUser.defaultAddress?.street || "");
+        setCity((prev) => prev || currentUser.defaultAddress?.city || "");
+        if (currentUser.defaultAddress.district) {
+          setDistrict(currentUser.defaultAddress.district);
+        }
+        setPostalCode(
+          (prev) => prev || currentUser.defaultAddress?.postalCode || ""
+        );
+      } else if (currentUser.city) {
+        setCity((prev) => prev || currentUser.city || "");
+      }
     }
   }, [currentUser]);
 
@@ -90,6 +102,51 @@ export default function CheckoutPage() {
       setPlacedOrder(order);
     }
   };
+
+  if (authLoading) {
+    return (
+      <StoreShell>
+        <div className="max-w-xl mx-auto px-4 py-20 text-center">
+          <Loader2 className="w-8 h-8 text-[#22A8E3] animate-spin mx-auto" />
+        </div>
+      </StoreShell>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <StoreShell>
+        <div className="max-w-md mx-auto px-4 py-16">
+          <div className="rounded-[32px] bg-white border border-[#22A8E3]/25 p-8 text-center shadow-xl space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#091322] text-[#38BDF8] flex items-center justify-center mx-auto">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h1 className="text-xl font-extrabold text-[#091322]">
+              Sign In Required for Checkout
+            </h1>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              To protect your orders, escrow payments, and live tracking, please
+              sign in or create a free SHODEPSO account before checking out.
+            </p>
+            <div className="flex justify-center gap-2.5 pt-2">
+              <Link
+                href="/auth"
+                className="px-6 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold"
+              >
+                Sign In / Register
+              </Link>
+              <Link
+                href="/shop"
+                className="px-5 py-3 rounded-2xl bg-slate-100 text-[#091322] text-xs font-bold"
+              >
+                Continue Browsing
+              </Link>
+            </div>
+          </div>
+        </div>
+      </StoreShell>
+    );
+  }
 
   if (placedOrder) {
     return (

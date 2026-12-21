@@ -1,5 +1,12 @@
 export type UserRole = "customer" | "vendor" | "admin";
 
+export interface SavedAddress {
+  street: string;
+  city: string;
+  district: string;
+  postalCode: string;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -8,6 +15,7 @@ export interface UserProfile {
   role: UserRole;
   vendorId?: string;
   city?: string;
+  defaultAddress?: SavedAddress | null;
 }
 
 export type VendorStatus = "approved" | "pending" | "suspended";
@@ -69,9 +77,7 @@ export interface Product {
   soldCount: number;
   rating: number;
   reviewCount: number;
-  /** Resolved public URLs (from Cloudflare R2 keys stored in Supabase) */
   images: string[];
-  /** Raw R2 object keys stored in Supabase */
   imageKeys: string[];
   badge?: "Best Seller" | "New" | "Top Rated" | "Flash Deal" | "Verified" | string;
   isFlashDeal?: boolean;
@@ -86,6 +92,7 @@ export interface Product {
 }
 
 export interface CartItem {
+  id?: string;
   productId: string;
   vendorId: string;
   quantity: number;
@@ -124,12 +131,7 @@ export interface Order {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-  shippingAddress: {
-    street: string;
-    city: string;
-    district: string;
-    postalCode: string;
-  };
+  shippingAddress: SavedAddress;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   bankSlipR2Key?: string | null;
@@ -159,10 +161,30 @@ export interface PayoutRequest {
 export interface ProductReview {
   id: string;
   productId: string;
+  customerId?: string | null;
   customerName: string;
   rating: number;
   comment: string;
   verifiedPurchase: boolean;
+  createdAt: string;
+}
+
+export type ReturnRequestType = "return" | "cancellation";
+export type ReturnRequestStatus = "pending" | "approved" | "refunded" | "rejected";
+
+export interface ReturnRequest {
+  id: string;
+  orderId: string;
+  orderItemId: string;
+  orderNumber: string;
+  customerId: string;
+  vendorId: string;
+  productTitle: string;
+  productImage: string;
+  amount: number;
+  requestType: ReturnRequestType;
+  reason: string;
+  status: ReturnRequestStatus;
   createdAt: string;
 }
 

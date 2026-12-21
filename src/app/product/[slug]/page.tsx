@@ -8,6 +8,7 @@ import {
   BadgeCheck,
   Check,
   Heart,
+  Lock,
   MapPin,
   Scale,
   ShieldCheck,
@@ -29,6 +30,7 @@ import {
 export default function ProductDetailPage() {
   const params = useParams<{ slug: string }>();
   const {
+    currentUser,
     products,
     reviews,
     settings,
@@ -40,6 +42,8 @@ export default function ProductDetailPage() {
     compareIds,
     toggleCompare,
     addReview,
+    hasPurchasedProduct,
+    hasReviewedProduct,
   } = useMarketplace();
 
   const product = products.find((p) => p.slug === params.slug);
@@ -97,11 +101,20 @@ export default function ProductDetailPage() {
     SRI_LANKA_DISTRICTS.find((d) => d.name === district) || SRI_LANKA_DISTRICTS[0];
   const qualifiesFree = product.price * qty >= settings.freeShippingThreshold;
 
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  const canReview = Boolean(
+    currentUser &&
+      hasPurchasedProduct(product.id) &&
+      !hasReviewedProduct(product.id)
+  );
+  const alreadyReviewed = Boolean(
+    currentUser && hasReviewedProduct(product.id)
+  );
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewText.trim()) return;
-    addReview(product.id, reviewRating, reviewText.trim());
-    setReviewText("");
+    const ok = await addReview(product.id, reviewRating, reviewText.trim());
+    if (ok) setReviewText("");
   };
 
   return (
@@ -262,9 +275,9 @@ export default function ProductDetailPage() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    addToCart(product.id, variantLabel, qty);
-                    setCartOpen(true);
+                  onClick={async () => {
+                    const ok = await addToCart(product.id, variantLabel, qty);
+                    if (ok) setCartOpen(true);
                   }}
                   disabled={product.stock === 0}
                   className="flex-1 flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl shodepso-cyan-gradient text-white text-sm font-extrabold shadow-lg shadow-[#22A8E3]/25 hover:brightness-105 transition-all cursor-pointer"
@@ -445,49 +458,81 @@ export default function ProductDetailPage() {
 
           <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 space-y-5">
             <h2 className="text-lg font-extrabold text-[#091322]">
-              Customer Reviews ({productReviews.length})
+              Verified Buyer Reviews ({productReviews.length})
             </h2>
 
-            <form
-              onSubmit={handleReviewSubmit}
-              className="p-4 rounded-2xl bg-[#F7FBFE] border border-[#22A8E3]/20 space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#091322]">Write a review</span>
-                <div className="flex gap-1">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setReviewRating(star)}
-                      className="cursor-pointer"
-                    >
-                      <Star
-                        className={cn(
-                          "w-4 h-4",
-                          star <= reviewRating
-                            ? "text-amber-400 fill-amber-400"
-                            : "text-slate-300"
-                        )}
-                      />
-                    </button>
-                  ))}
+            {canReview ? (
+              <form
+                onSubmit={handleReviewSubmit}
+                className="p-4 rounded-2xl bg-[#F7FBFE] border border-[#22A8E3]/25 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[#0E89C2] inline-flex items-center gap-1">
+                    <BadgeCheck className="w-4 h-4" /> Verified Purchase — Write Review
+                  </span>
+                  <div className="flex gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setReviewRating(star)}
+                        className="cursor-pointer"
+                      >
+                        <Star
+                          className={cn(
+                            "w-4 h-4",
+                            star <= reviewRating
+                              ? "text-amber-400 fill-amber-400"
+                              : "text-slate-300"
+                          )}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <textarea
+                  rows={2}
+                  required
+                  value={reviewText}
+                  onChange={(e) => setReviewText(e.target.value)}
+                  placeholder="Share your honest experience with this product & seller..."
+                  className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs focus:outline-none focus:border-[#22A8E3]"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Post Verified Review
+                </button>
+              </form>
+            ) : alreadyReviewed ? (
+              <div className="p-4 rounded-2xl bg-[#EFF8FD] border border-[#22A8E3]/25 flex items-center justify-between gap-3 text-xs">
+                <span className="font-bold text-[#091322] inline-flex items-center gap-1.5">
+                  <BadgeCheck className="w-4 h-4 text-[#22A8E3]" />
+                  You already reviewed this product.
+                </span>
+                <Link
+                  href="/account?tab=reviews"
+                  className="text-[#0E89C2] font-extrabold hover:underline shrink-0"
+                >
+                  My Reviews →
+                </Link>
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-[#F7FBFE] border border-slate-200 flex items-start gap-3 text-xs">
+                <Lock className="w-4 h-4 text-[#22A8E3] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold text-[#091322]">
+                    Verified Buyers Only
+                  </p>
+                  <p className="text-slate-500 mt-0.5">
+                    {currentUser
+                      ? "Only customers who have purchased this product on SHODEPSO can post a review."
+                      : "Sign in and purchase this product to leave a verified buyer review."}
+                  </p>
                 </div>
               </div>
-              <textarea
-                rows={2}
-                value={reviewText}
-                onChange={(e) => setReviewText(e.target.value)}
-                placeholder="Share your experience with this product & seller..."
-                className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs focus:outline-none focus:border-[#22A8E3]"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-bold transition-colors cursor-pointer"
-              >
-                Post Review
-              </button>
-            </form>
+            )}
 
             <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
               {productReviews.length === 0 ? (

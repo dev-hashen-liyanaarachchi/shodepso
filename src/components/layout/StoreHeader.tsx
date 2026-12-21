@@ -15,8 +15,11 @@ import {
   Search,
   ShieldCheck,
   ShoppingCart,
+  Smile,
+  Star,
   Store,
   X,
+  XCircle,
   Zap,
 } from "lucide-react";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
@@ -220,7 +223,7 @@ export function StoreHeader() {
 
             {/* Wishlist Icon */}
             <Link
-              href="/shop?wishlist=true"
+              href={currentUser ? "/account?tab=wishlist" : "/auth"}
               className="relative p-2 rounded-xl hover:bg-[#EFF8FD] text-[#091322] transition-colors"
               aria-label="Wishlist"
             >
@@ -277,38 +280,83 @@ export function StoreHeader() {
 
                       <div className="pt-1.5 space-y-0.5">
                         <Link
+                          href="/account"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#EFF8FD] hover:text-[#091322] rounded-xl"
+                        >
+                          <Smile className="w-4 h-4 text-[#22A8E3]" />
+                          Manage My Account
+                        </Link>
+                        <Link
                           href="/orders"
                           onClick={() => setAccountMenuOpen(false)}
-                          className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#EFF8FD] hover:text-[#091322] rounded-xl"
                         >
-                          <Package className="w-3.5 h-3.5 text-[#22A8E3]" />
-                          My Orders &amp; Tracking
+                          <Package className="w-4 h-4 text-[#22A8E3]" />
+                          My Orders
                         </Link>
+                        <Link
+                          href="/account?tab=wishlist"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#EFF8FD] hover:text-[#091322] rounded-xl"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Heart className="w-4 h-4 text-[#22A8E3]" />
+                            My Wishlist &amp; Followed Stores
+                          </span>
+                          {wishlist.length > 0 && (
+                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2]">
+                              {wishlist.length}
+                            </span>
+                          )}
+                        </Link>
+                        <Link
+                          href="/account?tab=reviews"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#EFF8FD] hover:text-[#091322] rounded-xl"
+                        >
+                          <Star className="w-4 h-4 text-[#22A8E3]" />
+                          My Reviews
+                        </Link>
+                        <Link
+                          href="/account?tab=returns"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#EFF8FD] hover:text-[#091322] rounded-xl"
+                        >
+                          <XCircle className="w-4 h-4 text-[#22A8E3]" />
+                          My Returns &amp; Cancellations
+                        </Link>
+
+                        <div className="my-1.5 border-t border-slate-100" />
+
                         <Link
                           href="/seller"
                           onClick={() => setAccountMenuOpen(false)}
-                          className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
                         >
-                          <Store className="w-3.5 h-3.5 text-[#22A8E3]" />
+                          <Store className="w-4 h-4 text-[#22A8E3]" />
                           Vendor Seller Center
                         </Link>
                         {currentUser.role === "admin" && (
                           <Link
                             href="/admin"
                             onClick={() => setAccountMenuOpen(false)}
-                            className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
+                            className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl"
                           >
-                            <ShieldCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                            <ShieldCheck className="w-4 h-4 text-[#22A8E3]" />
                             Super Admin Console
                           </Link>
                         )}
+
+                        <div className="my-1.5 border-t border-slate-100" />
+
                         <button
                           type="button"
                           onClick={handleSignOut}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
                         >
-                          <LogOut className="w-3.5 h-3.5" />
-                          Sign Out
+                          <LogOut className="w-4 h-4" />
+                          Logout
                         </button>
                       </div>
                     </div>
@@ -317,10 +365,16 @@ export function StoreHeader() {
               </div>
             )}
 
-            {/* Sleek Cart Pill */}
+            {/* Sleek Cart Pill (Requires Sign-In) */}
             <button
               type="button"
-              onClick={() => setCartOpen(true)}
+              onClick={() => {
+                if (!currentUser) {
+                  router.push("/auth");
+                } else {
+                  setCartOpen(true);
+                }
+              }}
               className="flex items-center gap-2 bg-[#091322] hover:bg-[#22A8E3] text-white rounded-xl px-3 py-1.5 transition-all shadow-sm cursor-pointer"
             >
               <div className="relative">

@@ -16,6 +16,7 @@ import {
   Package,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -48,6 +49,7 @@ type AdminTab =
   | "vendors"
   | "products"
   | "orders"
+  | "returns"
   | "payouts"
   | "cms";
 
@@ -60,6 +62,7 @@ export default function AdminPanelPage() {
     products,
     orders,
     payouts,
+    returnRequests,
     categories,
     getVendorById,
     refreshData,
@@ -71,6 +74,7 @@ export default function AdminPanelPage() {
     toggleProductFlashDeal,
     verifyOrderPayment,
     updatePayoutStatus,
+    updateReturnStatus,
     updatePlatformSettings,
   } = useMarketplace();
 
@@ -108,6 +112,7 @@ export default function AdminPanelPage() {
   const approvedVendors = vendors.filter((v) => v.status === "approved");
   const pendingProducts = products.filter((p) => p.status === "pending");
   const pendingPayouts = payouts.filter((p) => p.status !== "paid");
+  const pendingReturns = returnRequests.filter((r) => r.status === "pending");
   const awaitingBankOrders = orders.filter(
     (o) => o.paymentStatus === "awaiting_verification"
   );
@@ -251,6 +256,12 @@ export default function AdminPanelPage() {
       label: "Orders & Payments",
       icon: ShoppingBag,
       badge: awaitingBankOrders.length,
+    },
+    {
+      id: "returns",
+      label: "Returns & Refunds",
+      icon: RotateCcw,
+      badge: pendingReturns.length,
     },
     {
       id: "payouts",
@@ -859,6 +870,83 @@ export default function AdminPanelPage() {
                 itemLabel="orders"
               />
               </>
+            )}
+          </div>
+        )}
+
+        {/* 4B. RETURNS & CANCELLATIONS MANAGEMENT */}
+        {activeTab === "returns" && (
+          <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100">
+              <h2 className="text-base font-extrabold text-[#091322]">
+                Customer Returns &amp; Cancellations ({returnRequests.length})
+              </h2>
+            </div>
+            {returnRequests.length === 0 ? (
+              <div className="p-10 text-center text-xs text-slate-500">
+                No returns or cancellation requests yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {returnRequests.map((rr) => (
+                  <div
+                    key={rr.id}
+                    className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#F9FCFE]"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold text-[#0E89C2]">
+                          {rr.orderNumber}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#091322] text-[10px] font-extrabold uppercase">
+                          {rr.requestType}
+                        </span>
+                        <span className="text-xs font-extrabold text-[#091322]">
+                          {formatLKR(rr.amount)}
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold text-[#091322] mt-1">
+                        {rr.productTitle}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Reason: {rr.reason} • {rr.createdAt}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
+                        {rr.status}
+                      </span>
+                      {rr.status === "pending" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => updateReturnStatus(rr.id, "approved")}
+                            className="px-3 py-1.5 rounded-xl shodepso-cyan-gradient text-white text-[11px] font-extrabold cursor-pointer"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateReturnStatus(rr.id, "rejected")}
+                            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {rr.status === "approved" && (
+                        <button
+                          type="button"
+                          onClick={() => updateReturnStatus(rr.id, "refunded")}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold cursor-pointer"
+                        >
+                          Mark Refunded
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}

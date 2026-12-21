@@ -214,9 +214,9 @@ export function StageZeroShowcase() {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      addToCart(active.id, effectiveVariant, 1);
-                      setCartOpen(true);
+                    onClick={async () => {
+                      const ok = await addToCart(active.id, effectiveVariant, 1);
+                      if (ok) setCartOpen(true);
                     }}
                     className="px-5 py-3 rounded-2xl bg-white hover:bg-[#38BDF8] text-[#091322] text-xs font-extrabold inline-flex items-center gap-2 shadow-lg transition-colors cursor-pointer"
                   >
