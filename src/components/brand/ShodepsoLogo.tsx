@@ -23,13 +23,13 @@ export function ShodepsoLogo({
   const isDark = variant === "dark";
 
   const dimensions = {
-    sm: { imgH: "h-8", text: "text-xl", tagline: "text-[9px]" },
-    md: { imgH: "h-10", text: "text-2xl", tagline: "text-[10px]" },
-    lg: { imgH: "h-12", text: "text-3xl", tagline: "text-xs" },
+    sm: { imgH: "h-6 sm:h-8", text: "text-base sm:text-xl", tagline: "text-[9px]" },
+    md: { imgH: "h-8 sm:h-10", text: "text-xl sm:text-2xl", tagline: "text-[10px]" },
+    lg: { imgH: "h-10 sm:h-12", text: "text-2xl sm:text-3xl", tagline: "text-xs" },
   }[size];
 
   return (
-    <div className={cn("inline-flex items-center gap-2.5 select-none", className)}>
+    <div className={cn("inline-flex items-center gap-1.5 sm:gap-2.5 select-none", className)}>
       <div
         className={cn(
           "inline-flex items-center justify-center shrink-0 transition-transform",

@@ -95,8 +95,8 @@ export function StoreHeader() {
       </div>
 
       {/* Single-Row Floating Spatial Glass Island Navbar */}
-      <div className="px-2.5 sm:px-5 lg:px-8 pt-2 sm:pt-2.5 pb-1">
-        <div className="max-w-7xl mx-auto shodepso-glass rounded-2xl border border-[#22A8E3]/20 shadow-lg shadow-[#091322]/[0.06] px-2.5 sm:px-5 h-14 flex items-center justify-between gap-1.5 sm:gap-3">
+      <div className="px-2 sm:px-5 lg:px-8 pt-2 sm:pt-2.5 pb-1">
+        <div className="max-w-7xl mx-auto shodepso-glass rounded-2xl border border-[#22A8E3]/20 shadow-lg shadow-[#091322]/[0.06] px-2.5 sm:px-5 h-13 sm:h-14 flex items-center justify-between gap-1.5 sm:gap-3 min-w-0">
           {/* Left: Official Logo + Integrated Category Orb */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <Link href="/" className="focus:outline-none">
@@ -217,16 +217,16 @@ export function StoreHeader() {
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="sm:hidden p-2 rounded-xl bg-[#EFF8FD] text-[#091322]"
+              className="sm:hidden p-1.5 rounded-xl bg-[#EFF8FD] text-[#091322] shrink-0"
               aria-label="Search"
             >
               <Search className="w-4 h-4" />
             </button>
 
-            {/* Messages & Complaints Icon with Live Unread Badge */}
+            {/* Messages & Complaints Icon (sm+ in bar; also in Mobile Drawer & Account Menu) */}
             <Link
               href={currentUser ? "/messages" : "/auth"}
-              className="relative p-2 rounded-xl hover:bg-[#EFF8FD] text-[#091322] transition-colors"
+              className="hidden sm:inline-flex relative p-2 rounded-xl hover:bg-[#EFF8FD] text-[#091322] transition-colors shrink-0"
               aria-label="Messages & Complaints"
               title="Messages & Admin Support"
             >
@@ -238,10 +238,10 @@ export function StoreHeader() {
               )}
             </Link>
 
-            {/* Wishlist Icon */}
+            {/* Wishlist Icon (sm+ in bar; also in Mobile Drawer & Account Menu) */}
             <Link
               href={currentUser ? "/account?tab=wishlist" : "/auth"}
-              className="relative p-2 rounded-xl hover:bg-[#EFF8FD] text-[#091322] transition-colors"
+              className="hidden sm:inline-flex relative p-2 rounded-xl hover:bg-[#EFF8FD] text-[#091322] transition-colors shrink-0"
               aria-label="Wishlist"
             >
               <Heart className="w-4 h-4" />
@@ -266,11 +266,14 @@ export function StoreHeader() {
                 <button
                   type="button"
                   onClick={() => setAccountMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 p-1 pr-2 rounded-xl hover:bg-[#EFF8FD] transition-colors cursor-pointer"
+                  className="relative flex items-center gap-1 p-0.5 sm:p-1 sm:pr-2 rounded-xl hover:bg-[#EFF8FD] transition-colors cursor-pointer shrink-0"
                 >
                   <div className="w-7 h-7 rounded-lg bg-[#091322] text-[#38BDF8] flex items-center justify-center text-[11px] font-extrabold">
                     {currentUser.name.slice(0, 2).toUpperCase()}
                   </div>
+                  {customerUnreadCount > 0 && (
+                    <span className="sm:hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                  )}
                   <ChevronDown className="w-3 h-3 text-slate-500 hidden sm:block" />
                 </button>
 
@@ -407,7 +410,8 @@ export function StoreHeader() {
                   setCartOpen(true);
                 }
               }}
-              className="flex items-center gap-2 bg-[#091322] hover:bg-[#22A8E3] text-white rounded-xl px-3 py-1.5 transition-all shadow-sm cursor-pointer"
+              className="flex items-center gap-1.5 sm:gap-2 bg-[#091322] hover:bg-[#22A8E3] text-white rounded-xl px-2.5 sm:px-3 py-1.5 transition-all shadow-sm cursor-pointer shrink-0"
+              aria-label="Shopping Cart"
             >
               <div className="relative">
                 <ShoppingCart className="w-4 h-4 text-[#38BDF8]" />
@@ -426,7 +430,7 @@ export function StoreHeader() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="xl:hidden p-2 rounded-xl bg-[#EFF8FD] text-[#091322]"
+              className="xl:hidden relative p-1.5 sm:p-2 rounded-xl bg-[#EFF8FD] text-[#091322] shrink-0"
               aria-label="Menu"
             >
               {mobileMenuOpen ? (
@@ -462,6 +466,18 @@ export function StoreHeader() {
               {customerUnreadCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold">
                   {customerUnreadCount}
+                </span>
+              )}
+            </Link>
+            <Link
+              href={currentUser ? "/account?tab=wishlist" : "/auth"}
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-3 py-2 rounded-xl bg-[#F3F9FD] text-xs font-bold text-[#091322] hover:bg-[#DFF2FC] text-center flex items-center justify-center gap-1.5"
+            >
+              <span>Wishlist</span>
+              {wishlist.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[#22A8E3] text-white text-[10px] font-extrabold">
+                  {wishlist.length}
                 </span>
               )}
             </Link>
