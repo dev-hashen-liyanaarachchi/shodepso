@@ -41,6 +41,22 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function buildBrandLogoLockup(): string {
+  return `
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto 14px auto;background:#FFFFFF;border-radius:14px;border:1px solid #DFF2FC;">
+        <tr>
+          <td style="padding:8px 0 8px 16px;vertical-align:middle;">
+            <img src="https://shodepso.com/shodepso-logo.png" alt="SHODEPSO" height="32" style="display:block;height:32px;width:auto;border:0;outline:none;" />
+          </td>
+          <td style="padding:8px 18px 8px 10px;vertical-align:middle;">
+            <span style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:21px;font-weight:900;font-style:italic;letter-spacing:-0.6px;line-height:1;white-space:nowrap;">
+              <span style="color:#091322;">SHO</span><span style="color:#22A8E3;">DEPSO</span>
+            </span>
+          </td>
+        </tr>
+      </table>`;
+}
+
 function buildOrderPlacedHtml(payload: OrderEmailPayload): string {
   const rows = (payload.items || [])
     .map(
@@ -67,7 +83,7 @@ function buildOrderPlacedHtml(payload: OrderEmailPayload): string {
 <body style="margin:0;padding:0;background:#F4FAFE;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:600px;margin:24px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #D8EEF9;box-shadow:0 8px 30px rgba(9,19,34,0.08);">
     <div style="background:#091322;padding:28px 32px;text-align:center;border-bottom:4px solid #22A8E3;">
-      <img src="https://shodepso.com/shodepso-logo.png" alt="SHODEPSO" height="40" style="background:#FFFFFF;padding:6px 12px;border-radius:12px;margin-bottom:10px;" />
+      ${buildBrandLogoLockup()}
       <h1 style="margin:0;color:#FFFFFF;font-size:22px;font-weight:800;letter-spacing:-0.3px;">
         Order Confirmed!
       </h1>
@@ -155,8 +171,8 @@ function buildStatusUpdateHtml(payload: OrderEmailPayload): string {
 <html>
 <body style="margin:0;padding:0;background:#F4FAFE;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:560px;margin:24px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #D8EEF9;box-shadow:0 8px 30px rgba(9,19,34,0.08);">
-    <div style="background:#091322;padding:24px 28px;text-align:center;border-bottom:4px solid #22A8E3;">
-      <img src="https://shodepso.com/shodepso-logo.png" alt="SHODEPSO" height="36" style="background:#FFFFFF;padding:5px 10px;border-radius:10px;margin-bottom:8px;" />
+    <div style="background:#091322;padding:26px 28px;text-align:center;border-bottom:4px solid #22A8E3;">
+      ${buildBrandLogoLockup()}
       <h1 style="margin:0;color:#FFFFFF;font-size:20px;font-weight:800;">${headline}</h1>
       <p style="margin:6px 0 0;color:#7DD3FC;font-size:12px;font-weight:700;">Order #${escapeHtml(payload.orderNumber)}</p>
     </div>
@@ -198,8 +214,8 @@ function buildOrderCancelledHtml(payload: OrderEmailPayload): string {
 <html>
 <body style="margin:0;padding:0;background:#F4FAFE;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:560px;margin:24px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #FECDD3;box-shadow:0 8px 30px rgba(9,19,34,0.08);">
-    <div style="background:#091322;padding:24px 28px;text-align:center;border-bottom:4px solid #E11D48;">
-      <img src="https://shodepso.com/shodepso-logo.png" alt="SHODEPSO" height="36" style="background:#FFFFFF;padding:5px 10px;border-radius:10px;margin-bottom:8px;" />
+    <div style="background:#091322;padding:26px 28px;text-align:center;border-bottom:4px solid #E11D48;">
+      ${buildBrandLogoLockup()}
       <h1 style="margin:0;color:#FFFFFF;font-size:20px;font-weight:800;">Order Item Cancelled</h1>
       <p style="margin:6px 0 0;color:#FDA4AF;font-size:12px;font-weight:700;">Order #${escapeHtml(payload.orderNumber)}</p>
     </div>
