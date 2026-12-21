@@ -1807,7 +1807,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       notify(error.message, "warning");
       return;
     }
-    await refreshData();
+    setReturnRequests((prev) =>
+      prev.map((r) => (r.id === returnId ? { ...r, status } : r))
+    );
     notify(`Return request marked ${status.toUpperCase()}`, "success");
   };
 

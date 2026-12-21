@@ -21,6 +21,7 @@ import {
   Package,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
@@ -57,6 +58,7 @@ type SellerTab =
   | "overview"
   | "products"
   | "orders"
+  | "returns"
   | "messages"
   | "payouts"
   | "settings";
@@ -72,6 +74,7 @@ const NEXT_STATUS: Record<OrderItemStatus, OrderItemStatus | null> = {
 
 const PRODUCTS_PER_PAGE = 8;
 const ORDERS_PER_PAGE = 6;
+const RETURNS_PER_PAGE = 6;
 const PAYOUTS_PER_PAGE = 6;
 
 export default function SellerCenterPage() {
@@ -82,6 +85,7 @@ export default function SellerCenterPage() {
     products,
     orders,
     payouts,
+    returnRequests,
     categories,
     addVendorProduct,
     updateVendorProduct,
@@ -89,6 +93,7 @@ export default function SellerCenterPage() {
     deleteProduct,
     updateOrderItemStatus,
     sellerCancelOrderItem,
+    updateReturnStatus,
     requestPayout,
     updateVendorStoreProfile,
   } = useMarketplace();
@@ -108,6 +113,10 @@ export default function SellerCenterPage() {
   const [productQuery, setProductQuery] = useState("");
   const [productsPage, setProductsPage] = useState(1);
   const [ordersPage, setOrdersPage] = useState(1);
+  const [returnsPage, setReturnsPage] = useState(1);
+  const [returnsFilter, setReturnsFilter] = useState<
+    "all" | "return" | "cancellation"
+  >("all");
   const [payoutsPage, setPayoutsPage] = useState(1);
 
   // Edit Product Modal State
@@ -236,6 +245,25 @@ export default function SellerCenterPage() {
     const start = (ordersPage - 1) * ORDERS_PER_PAGE;
     return vendorOrderItems.slice(start, start + ORDERS_PER_PAGE);
   }, [vendorOrderItems, ordersPage]);
+
+  const vendorReturns = useMemo(
+    () => returnRequests.filter((r) => r.vendorId === vendor?.id),
+    [returnRequests, vendor?.id]
+  );
+
+  const filteredVendorReturns = useMemo(() => {
+    if (returnsFilter === "all") return vendorReturns;
+    return vendorReturns.filter((r) => r.requestType === returnsFilter);
+  }, [vendorReturns, returnsFilter]);
+
+  const paginatedReturns = useMemo(() => {
+    const start = (returnsPage - 1) * RETURNS_PER_PAGE;
+    return filteredVendorReturns.slice(start, start + RETURNS_PER_PAGE);
+  }, [filteredVendorReturns, returnsPage]);
+
+  const pendingReturnsCount = vendorReturns.filter(
+    (r) => r.requestType === "return" && r.status === "pending"
+  ).length;
 
   const vendorPayouts = useMemo(
     () => payouts.filter((p) => p.vendorId === vendor?.id),
@@ -598,6 +626,12 @@ export default function SellerCenterPage() {
       badge: vendorProducts.length,
     },
     { id: "orders", label: "Orders", icon: ShoppingBag, badge: pendingShipCount },
+    {
+      id: "returns",
+      label: "Returns & Refunds",
+      icon: RotateCcw,
+      badge: pendingReturnsCount,
+    },
     { id: "messages", label: "Customer Chat", icon: MessageSquare },
     { id: "payouts", label: "Earnings & Payouts", icon: Wallet },
     { id: "settings", label: "Store Settings", icon: Settings },
@@ -628,6 +662,7 @@ export default function SellerCenterPage() {
                   setSelectedVendorId(e.target.value);
                   setProductsPage(1);
                   setOrdersPage(1);
+                  setReturnsPage(1);
                   setPayoutsPage(1);
                 }}
                 className="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#38BDF8]"
@@ -1025,6 +1060,9 @@ export default function SellerCenterPage() {
               <>
                 {paginatedOrders.map(({ order, item }) => {
                   const next = NEXT_STATUS[item.status];
+                  const itemReturn = vendorReturns.find(
+                    (r) => r.orderItemId === item.id && r.requestType === "return"
+                  );
                   return (
                     <div
                       key={item.id}
@@ -1050,6 +1088,16 @@ export default function SellerCenterPage() {
                               {formatLKR(item.vendorEarning)}
                             </strong>
                           </p>
+                          {itemReturn && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab("returns")}
+                              className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold cursor-pointer hover:bg-amber-100"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Return Request: {itemReturn.status.toUpperCase()} → Manage
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -1113,6 +1161,178 @@ export default function SellerCenterPage() {
                   pageSize={ORDERS_PER_PAGE}
                   onPageChange={setOrdersPage}
                   itemLabel="orders"
+                />
+              </>
+            )}
+          </div>
+        )}
+
+        {/* RETURNS & CANCELLATIONS MANAGEMENT */}
+        {activeTab === "returns" && (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#091322]">
+                  Store Returns &amp; Cancellations ({filteredVendorReturns.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Review customer 7-day return requests, approve or reject them,
+                  and track refunded or cancelled items.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-white border border-slate-200 text-xs font-bold w-fit">
+                {(
+                  [
+                    ["all", "All"],
+                    ["return", "Returns"],
+                    ["cancellation", "Cancellations"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setReturnsFilter(key);
+                      setReturnsPage(1);
+                    }}
+                    className={cn(
+                      "px-3 py-1.5 rounded-lg transition-all cursor-pointer",
+                      returnsFilter === key
+                        ? "bg-[#091322] text-white"
+                        : "text-slate-500 hover:text-[#091322]"
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredVendorReturns.length === 0 ? (
+              <div className="rounded-3xl bg-white border border-slate-200 p-12 text-center space-y-2">
+                <RotateCcw className="w-8 h-8 text-[#22A8E3]/50 mx-auto" />
+                <p className="text-sm font-bold text-[#091322]">
+                  No return or cancellation requests yet
+                </p>
+                <p className="text-xs text-slate-500">
+                  When a customer requests a return (within 7 days of delivery)
+                  or cancels an order from your store, it will appear here
+                  immediately.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  {paginatedReturns.map((rr) => {
+                    const parentOrder = orders.find((o) => o.id === rr.orderId);
+                    return (
+                      <div
+                        key={rr.id}
+                        className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      >
+                        <div className="flex items-start gap-4">
+                          <img
+                            src={rr.productImage || "/shodepso-logo.png"}
+                            alt={rr.productTitle}
+                            className="w-16 h-16 rounded-2xl object-cover bg-[#F4FAFE] shrink-0"
+                          />
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-extrabold text-[#0E89C2]">
+                                {rr.orderNumber}
+                              </span>
+                              <span
+                                className={cn(
+                                  "px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
+                                  rr.requestType === "return"
+                                    ? "bg-amber-50 text-amber-800"
+                                    : "bg-rose-50 text-rose-700"
+                                )}
+                              >
+                                {rr.requestType}
+                              </span>
+                              <span className="text-xs font-extrabold text-[#091322] tabular-nums">
+                                {formatLKR(rr.amount)}
+                              </span>
+                            </div>
+
+                            <p className="text-sm font-extrabold text-[#091322]">
+                              {rr.productTitle}
+                            </p>
+
+                            {parentOrder && (
+                              <p className="text-[11px] font-semibold text-slate-500">
+                                Buyer: <strong className="text-[#091322]">{parentOrder.customerName}</strong> •{" "}
+                                {parentOrder.customerPhone} • {parentOrder.shippingAddress.district}
+                              </p>
+                            )}
+
+                            <p className="text-xs text-slate-600 bg-[#F7FBFE] border border-slate-100 rounded-xl px-3 py-1.5 mt-1">
+                              <span className="font-bold text-[#091322]">Reason:</span>{" "}
+                              {rr.reason}
+                            </p>
+                            <p className="text-[10px] text-slate-400">
+                              Requested on {rr.createdAt}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <span
+                            className={cn(
+                              "px-3 py-1.5 rounded-full text-[11px] font-extrabold uppercase",
+                              rr.status === "refunded"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : rr.status === "approved"
+                                ? "bg-[#EFF8FD] text-[#0E89C2]"
+                                : rr.status === "rejected"
+                                ? "bg-rose-50 text-rose-700"
+                                : "bg-amber-50 text-amber-800"
+                            )}
+                          >
+                            {rr.status}
+                          </span>
+
+                          {rr.requestType === "return" && rr.status === "pending" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void updateReturnStatus(rr.id, "approved")}
+                                className="px-3.5 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
+                              >
+                                Approve Return
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void updateReturnStatus(rr.id, "rejected")}
+                                className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+
+                          {rr.requestType === "return" && rr.status === "approved" && (
+                            <button
+                              type="button"
+                              onClick={() => void updateReturnStatus(rr.id, "refunded")}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                            >
+                              Mark Refunded
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <Pagination
+                  currentPage={returnsPage}
+                  totalItems={filteredVendorReturns.length}
+                  pageSize={RETURNS_PER_PAGE}
+                  onPageChange={setReturnsPage}
+                  itemLabel="requests"
                 />
               </>
             )}
