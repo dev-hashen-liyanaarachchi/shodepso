@@ -277,24 +277,24 @@ export default function SellerCenterPage() {
     return vendorPayouts.slice(start, start + PAYOUTS_PER_PAGE);
   }, [vendorPayouts, payoutsPage]);
 
-  const totalOrderEarnings = vendorOrderItems.reduce(
-    (s, x) => s + x.item.vendorEarning,
-    0
-  );
-  const totalCommissionPaid = vendorOrderItems.reduce(
-    (s, x) => s + x.item.commissionAmount,
-    0
-  );
+  const totalOrderEarnings = vendorOrderItems
+    .filter((x) => x.item.status !== "cancelled")
+    .reduce((s, x) => s + x.item.vendorEarning, 0);
+  const totalCommissionPaid = vendorOrderItems
+    .filter((x) => x.item.status !== "cancelled")
+    .reduce((s, x) => s + x.item.commissionAmount, 0);
   const pendingShipCount = vendorOrderItems.filter(
     (x) => x.item.status !== "delivered" && x.item.status !== "cancelled"
   ).length;
 
   const liveSalesChart = useMemo(() => {
     const map = new Map<string, number>();
-    vendorOrderItems.forEach(({ order, item }) => {
-      const day = String(order.createdAt || "").slice(0, 10) || "Today";
-      map.set(day, (map.get(day) || 0) + item.vendorEarning);
-    });
+    vendorOrderItems
+      .filter((x) => x.item.status !== "cancelled")
+      .forEach(({ order, item }) => {
+        const day = String(order.createdAt || "").slice(0, 10) || "Today";
+        map.set(day, (map.get(day) || 0) + item.vendorEarning);
+      });
     if (map.size === 0) {
       return [{ day: "No sales yet", sales: 0 }];
     }
@@ -739,17 +739,6 @@ export default function SellerCenterPage() {
             <span>Back to Storefront</span>
             <ArrowUpRight className="w-3.5 h-3.5 text-[#38BDF8]" />
           </Link>
-          {currentUser.role === "admin" && (
-            <Link
-              href="/admin"
-              className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#22A8E3]/15 hover:bg-[#22A8E3]/25 text-xs font-bold text-[#38BDF8] transition-colors"
-            >
-              <span className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5" /> Admin Console
-              </span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </Link>
-          )}
         </div>
       </aside>
 
@@ -1095,6 +1084,15 @@ export default function SellerCenterPage() {
                               {formatLKR(item.vendorEarning)}
                             </strong>
                           </p>
+                          {item.status === "cancelled" && (
+                            <p className="text-[11px] font-extrabold text-rose-600 mt-1">
+                              Cancelled by{" "}
+                              {(item.cancelledByRole || "user").toUpperCase()}
+                              {item.cancelledByName
+                                ? ` (${item.cancelledByName})`
+                                : ""}
+                            </p>
+                          )}
                           {itemReturn && (
                             <button
                               type="button"

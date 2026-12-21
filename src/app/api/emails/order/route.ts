@@ -26,7 +26,7 @@ interface OrderEmailPayload {
   updatedProductTitle?: string;
   newStatus?: string;
   cancelReason?: string;
-  cancelledBy?: "customer" | "seller";
+  cancelledBy?: "customer" | "seller" | "admin";
 }
 
 function formatRs(val: number): string {
@@ -187,7 +187,9 @@ function buildStatusUpdateHtml(payload: OrderEmailPayload): string {
 
 function buildOrderCancelledHtml(payload: OrderEmailPayload): string {
   const byText =
-    payload.cancelledBy === "seller"
+    payload.cancelledBy === "admin"
+      ? "SHODEPSO Admin Support (dispute / override cancellation)"
+      : payload.cancelledBy === "seller"
       ? "the seller store upon your request"
       : "your request prior to seller confirmation";
 

@@ -10,6 +10,8 @@ import {
   Database,
   DollarSign,
   ExternalLink,
+  History,
+  KeyRound,
   LayoutDashboard,
   Loader2,
   Lock,
@@ -17,6 +19,7 @@ import {
   Pencil,
   RefreshCw,
   RotateCcw,
+  Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
@@ -26,6 +29,7 @@ import {
   Trash2,
   Users,
   Wallet,
+  X,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -45,6 +49,7 @@ import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import { useMarketplace } from "@/context/MarketplaceContext";
+import { createClient } from "@/lib/supabase/client";
 import { cn, formatLKR } from "@/lib/utils";
 
 type AdminTab =
@@ -54,10 +59,12 @@ type AdminTab =
   | "orders"
   | "returns"
   | "complaints"
+  | "audit"
   | "payouts"
   | "cms";
 
 export default function AdminPanelPage() {
+  const supabase = useMemo(() => createClient(), []);
   const {
     authLoading,
     currentUser,
@@ -67,6 +74,8 @@ export default function AdminPanelPage() {
     orders,
     payouts,
     returnRequests,
+    auditLogs,
+    refreshAuditLogs,
     categories,
     getVendorById,
     refreshData,
@@ -77,11 +86,18 @@ export default function AdminPanelPage() {
     deleteProduct,
     toggleProductFlashDeal,
     verifyOrderPayment,
+    sellerCancelOrderItem,
     updatePayoutStatus,
     updateReturnStatus,
     adminUnreadCount,
     updatePlatformSettings,
   } = useMarketplace();
+
+  // Mandatory Admin Password Re-Verification Gate (in-memory only — NEVER persisted!)
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [gatePassword, setGatePassword] = useState("");
+  const [gateError, setGateError] = useState("");
+  const [gateChecking, setGateChecking] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [vendorsPage, setVendorsPage] = useState(1);
@@ -89,8 +105,35 @@ export default function AdminPanelPage() {
   const [renameDraft, setRenameDraft] = useState("");
   const [productsPage, setProductsPage] = useState(1);
   const [ordersPage, setOrdersPage] = useState(1);
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderVendorFilter, setOrderVendorFilter] = useState("all");
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditFilter, setAuditFilter] = useState<
+    "all" | "cancellations" | "returns" | "payments"
+  >("all");
+  const [auditSearch, setAuditSearch] = useState("");
   const [payoutsPage, setPayoutsPage] = useState(1);
   const PAGE_SIZE = 8;
+
+  // Admin Force-Cancel Modal State
+  const [forceCancelModal, setForceCancelModal] = useState<{
+    orderId: string;
+    orderNumber: string;
+    itemId: string;
+    productTitle: string;
+    vendorName: string;
+    currentStatus: string;
+  } | null>(null);
+  const [forceCancelReason, setForceCancelReason] = useState("");
+  const [forceCancelling, setForceCancelling] = useState(false);
+
+  // Reset admin lock if account changes
+  useEffect(() => {
+    setAdminUnlocked(false);
+    setGatePassword("");
+    setGateError("");
+  }, [currentUser?.id]);
 
   // CMS Local Form State
   const [announcement, setAnnouncement] = useState(settings.announcementText);
@@ -123,18 +166,99 @@ export default function AdminPanelPage() {
   );
 
   const totalOrdersGMV = useMemo(
-    () => orders.reduce((s, o) => s + o.total, 0),
+    () =>
+      orders.reduce(
+        (s, o) =>
+          s +
+          o.items
+            .filter((i) => i.status !== "cancelled")
+            .reduce((is, item) => is + item.unitPrice * item.quantity, 0),
+        0
+      ),
     [orders]
   );
   const totalCommission = useMemo(
     () =>
       orders.reduce(
         (s, o) =>
-          s + o.items.reduce((is, item) => is + item.commissionAmount, 0),
+          s +
+          o.items
+            .filter((i) => i.status !== "cancelled")
+            .reduce((is, item) => is + item.commissionAmount, 0),
         0
       ),
     [orders]
   );
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (
+        orderVendorFilter !== "all" &&
+        !o.items.some((i) => i.vendorId === orderVendorFilter)
+      ) {
+        return false;
+      }
+      if (
+        orderStatusFilter !== "all" &&
+        !o.items.some((i) => i.status === orderStatusFilter)
+      ) {
+        return false;
+      }
+      if (q) {
+        const matchesOrder =
+          o.orderNumber.toLowerCase().includes(q) ||
+          o.customerName.toLowerCase().includes(q) ||
+          o.customerEmail.toLowerCase().includes(q) ||
+          o.items.some((i) => i.productTitle.toLowerCase().includes(q));
+        if (!matchesOrder) return false;
+      }
+      return true;
+    });
+  }, [orders, orderSearch, orderVendorFilter, orderStatusFilter]);
+
+  const filteredAuditLogs = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditLogs.filter((log) => {
+      if (
+        auditFilter === "cancellations" &&
+        !log.action.includes("cancel")
+      ) {
+        return false;
+      }
+      if (auditFilter === "returns" && !log.action.includes("return")) {
+        return false;
+      }
+      if (auditFilter === "payments" && !log.action.includes("payment")) {
+        return false;
+      }
+      if (q) {
+        const hay =
+          `${log.orderNumber || ""} ${log.actorName} ${log.actorEmail} ${log.vendorName || ""} ${log.summary} ${log.reason || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [auditLogs, auditFilter, auditSearch]);
+
+  const handleVerifyAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser?.email || !gatePassword || gateChecking) return;
+    setGateChecking(true);
+    setGateError("");
+    const { error } = await supabase.auth.signInWithPassword({
+      email: currentUser.email,
+      password: gatePassword,
+    });
+    setGateChecking(false);
+    if (error) {
+      setGateError("Invalid administrator password. Access denied.");
+      return;
+    }
+    setGatePassword("");
+    setAdminUnlocked(true);
+    void refreshAuditLogs();
+  };
 
   // Live GMV chart computed from real Supabase orders
   const liveGmvSeries = useMemo(() => {
@@ -237,6 +361,78 @@ export default function AdminPanelPage() {
     );
   }
 
+  // Mandatory Re-Authentication Gate — blocks entering Admin Console without password!
+  if (!adminUnlocked) {
+    return (
+      <div className="min-h-screen bg-[#F4FAFE] flex items-center justify-center p-4">
+        <form
+          onSubmit={handleVerifyAdminPassword}
+          className="max-w-md w-full rounded-[32px] bg-white border border-[#22A8E3]/30 p-8 shadow-2xl space-y-5"
+        >
+          <div className="text-center space-y-3">
+            <ShodepsoLogo size="md" className="mx-auto" />
+            <div className="w-12 h-12 rounded-2xl bg-[#091322] text-[#38BDF8] flex items-center justify-center mx-auto shadow-lg shadow-[#091322]/20">
+              <KeyRound className="w-6 h-6" />
+            </div>
+            <h1 className="text-xl font-extrabold text-[#091322]">
+              Admin Security Verification
+            </h1>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Re-enter your Super Admin password to unlock the SHODEPSO Command
+              Console.
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#F7FBFE] border border-slate-200 px-4 py-3 text-xs">
+            <p className="text-[10px] font-bold uppercase text-slate-400">
+              Verified Admin Account
+            </p>
+            <p className="font-extrabold text-[#091322] mt-0.5 truncate">
+              {currentUser.name} ({currentUser.email})
+            </p>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-600 block mb-1.5">
+              Administrator Password
+            </label>
+            <input
+              type="password"
+              required
+              autoFocus
+              value={gatePassword}
+              onChange={(e) => setGatePassword(e.target.value)}
+              placeholder="Enter your password to unlock..."
+              className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-4 py-3 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+            />
+            {gateError && (
+              <p className="text-xs font-bold text-rose-600 mt-1.5">
+                {gateError}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={gateChecking || !gatePassword}
+            className="w-full py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold shadow-lg shadow-[#22A8E3]/25 cursor-pointer disabled:opacity-60"
+          >
+            {gateChecking ? "Verifying Credentials..." : "Unlock Admin Console"}
+          </button>
+
+          <div className="text-center pt-1">
+            <Link
+              href="/"
+              className="text-xs font-bold text-slate-500 hover:text-[#0E89C2]"
+            >
+              ← Return to Storefront
+            </Link>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   const navItems: {
     id: AdminTab;
     label: string;
@@ -273,6 +469,12 @@ export default function AdminPanelPage() {
       label: "Complaints & Chat",
       icon: ShieldAlert,
       badge: adminUnreadCount,
+    },
+    {
+      id: "audit",
+      label: "Audit Log",
+      icon: History,
+      badge: auditLogs.length > 0 ? auditLogs.length : undefined,
     },
     {
       id: "payouts",
@@ -342,6 +544,15 @@ export default function AdminPanelPage() {
         </div>
 
         <div className="p-4 border-t border-white/10 space-y-2">
+          <button
+            type="button"
+            onClick={() => setAdminUnlocked(false)}
+            className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-bold text-rose-300 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5" /> Lock Admin Console
+            </span>
+          </button>
           <Link
             href="/"
             className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-slate-200 transition-colors"
@@ -808,78 +1019,252 @@ export default function AdminPanelPage() {
           </div>
         )}
 
-        {/* 4. ORDERS & R2 BANK SLIPS */}
+        {/* 4. FULL ALL-VENDOR ORDERS, ITEM STATUS & ADMIN FORCE-CANCEL */}
         {activeTab === "orders" && (
           <div className="space-y-4">
-            <h2 className="text-base font-extrabold text-[#091322]">
-              Orders &amp; Escrow Payment Verification ({orders.length})
-            </h2>
-            {orders.length === 0 ? (
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#091322]">
+                  All Marketplace Orders &amp; Admin Override Control (
+                  {filteredOrders.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Full access to every store&apos;s order items, statuses,
+                  cancellations &amp; force-cancel authority for disputes.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#22A8E3] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={orderSearch}
+                    onChange={(e) => {
+                      setOrderSearch(e.target.value);
+                      setOrdersPage(1);
+                    }}
+                    placeholder="Order #, buyer, product..."
+                    className="rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3] w-48"
+                  />
+                </div>
+                <select
+                  value={orderVendorFilter}
+                  onChange={(e) => {
+                    setOrderVendorFilter(e.target.value);
+                    setOrdersPage(1);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
+                >
+                  <option value="all">All Stores</option>
+                  {vendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.storeName}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={orderStatusFilter}
+                  onChange={(e) => {
+                    setOrderStatusFilter(e.target.value);
+                    setOrdersPage(1);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="confirmed">Confirmed</option>
+                  <option value="packed">Packed</option>
+                  <option value="shipped">Shipped</option>
+                  <option value="delivered">Delivered</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+            </div>
+
+            {filteredOrders.length === 0 ? (
               <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center text-xs text-slate-500">
-                No orders placed yet.
+                No matching orders found.
               </div>
             ) : (
               <>
-              {orders
-                .slice((ordersPage - 1) * PAGE_SIZE, ordersPage * PAGE_SIZE)
-                .map((order) => (
-                <div
-                  key={order.id}
-                  className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-extrabold text-[#091322]">
-                        {order.orderNumber}
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        • {order.customerName} ({order.shippingAddress.district})
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
-                        {order.paymentMethod.replace("_", " ")}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      {order.items.length} item(s) • Total:{" "}
-                      <strong className="text-[#091322]">
-                        {formatLKR(order.total)}
-                      </strong>
-                      {order.bankSlipUrl && (
-                        <a
-                          href={order.bankSlipUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="ml-3 inline-flex items-center gap-1 text-[#0E89C2] font-bold hover:underline"
-                        >
-                          View R2 Bank Slip <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                    </p>
-                  </div>
+                {filteredOrders
+                  .slice((ordersPage - 1) * PAGE_SIZE, ordersPage * PAGE_SIZE)
+                  .map((order) => (
+                    <div
+                      key={order.id}
+                      className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden"
+                    >
+                      {/* Order Header */}
+                      <div className="px-5 py-4 bg-[#F9FCFE] border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-extrabold text-[#091322]">
+                              {order.orderNumber}
+                            </span>
+                            <span className="text-xs text-slate-500">
+                              • {order.customerName} ({order.customerPhone} •{" "}
+                              {order.shippingAddress.district})
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
+                              {order.paymentMethod.replace("_", " ")}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-1">
+                            {order.items.length} item(s) • Total:{" "}
+                            <strong className="text-[#091322]">
+                              {formatLKR(order.total)}
+                            </strong>
+                            {order.bankSlipUrl && (
+                              <a
+                                href={order.bankSlipUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="ml-3 inline-flex items-center gap-1 text-[#0E89C2] font-bold hover:underline"
+                              >
+                                View R2 Bank Slip{" "}
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </p>
+                        </div>
 
-                  <div className="flex items-center gap-3">
-                    <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[11px] font-extrabold uppercase">
-                      {order.paymentStatus.replace("_", " ")}
-                    </span>
-                    {order.paymentStatus !== "paid" && (
-                      <button
-                        type="button"
-                        onClick={() => verifyOrderPayment(order.id)}
-                        className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold cursor-pointer"
-                      >
-                        Verify &amp; Mark Paid
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-              <Pagination
-                currentPage={ordersPage}
-                totalItems={orders.length}
-                pageSize={PAGE_SIZE}
-                onPageChange={setOrdersPage}
-                itemLabel="orders"
-              />
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={cn(
+                              "px-3 py-1 rounded-full text-[11px] font-extrabold uppercase",
+                              order.paymentStatus === "paid"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-[#EFF8FD] text-[#0E89C2]"
+                            )}
+                          >
+                            {order.paymentStatus.replace("_", " ")}
+                          </span>
+                          {order.paymentStatus !== "paid" && (
+                            <button
+                              type="button"
+                              onClick={() => verifyOrderPayment(order.id)}
+                              className="px-3.5 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold cursor-pointer"
+                            >
+                              Verify &amp; Mark Paid
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Item-Level Fulfillment & Admin Force-Cancel Rows */}
+                      <div className="divide-y divide-slate-100">
+                        {order.items.map((item) => {
+                          const itemVendor = getVendorById(item.vendorId);
+                          const isCancelled = item.status === "cancelled";
+                          const isDelivered = item.status === "delivered";
+                          const itemReturn = returnRequests.find(
+                            (r) =>
+                              r.orderItemId === item.id &&
+                              r.requestType === "return"
+                          );
+
+                          return (
+                            <div
+                              key={item.id}
+                              className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <img
+                                  src={item.productImage}
+                                  alt={item.productTitle}
+                                  className="w-12 h-12 rounded-xl object-cover bg-[#F4FAFE] shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-extrabold text-[#091322] truncate">
+                                    {item.productTitle}
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                                    <span className="inline-flex items-center gap-1 font-bold text-[#0E89C2]">
+                                      <Store className="w-3 h-3" />
+                                      {itemVendor?.storeName || "Store"}
+                                    </span>
+                                    <span>•</span>
+                                    <span>
+                                      {item.variantLabel} × {item.quantity}
+                                    </span>
+                                    <span>•</span>
+                                    <strong className="text-[#091322]">
+                                      {formatLKR(item.unitPrice * item.quantity)}
+                                    </strong>
+                                  </div>
+                                  {isCancelled && (
+                                    <p className="text-[10px] font-extrabold text-rose-600 mt-1">
+                                      Cancelled by{" "}
+                                      {(
+                                        item.cancelledByRole || "user"
+                                      ).toUpperCase()}
+                                      {item.cancelledByName
+                                        ? ` (${item.cancelledByName})`
+                                        : ""}
+                                    </p>
+                                  )}
+                                  {itemReturn && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveTab("returns")}
+                                      className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                      Return: {itemReturn.status.toUpperCase()}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <span
+                                  className={cn(
+                                    "px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase",
+                                    isCancelled
+                                      ? "bg-rose-50 text-rose-700"
+                                      : isDelivered
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : "bg-[#EFF8FD] text-[#0E89C2]"
+                                  )}
+                                >
+                                  {item.status}
+                                </span>
+
+                                {!isCancelled && !isDelivered && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setForceCancelModal({
+                                        orderId: order.id,
+                                        orderNumber: order.orderNumber,
+                                        itemId: item.id,
+                                        productTitle: item.productTitle,
+                                        vendorName:
+                                          itemVendor?.storeName || "Store",
+                                        currentStatus: item.status,
+                                      });
+                                      setForceCancelReason("");
+                                    }}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold cursor-pointer"
+                                    title="Admin Override: Cancel even after seller confirmed"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    Admin Force Cancel
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                <Pagination
+                  currentPage={ordersPage}
+                  totalItems={filteredOrders.length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={setOrdersPage}
+                  itemLabel="orders"
+                />
               </>
             )}
           </div>
@@ -899,7 +1284,9 @@ export default function AdminPanelPage() {
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {returnRequests.map((rr) => (
+                {returnRequests.map((rr) => {
+                  const rrVendor = getVendorById(rr.vendorId);
+                  return (
                   <div
                     key={rr.id}
                     className="p-5 space-y-3 hover:bg-[#F9FCFE]"
@@ -913,6 +1300,17 @@ export default function AdminPanelPage() {
                           <span className="px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#091322] text-[10px] font-extrabold uppercase">
                             {rr.requestType}
                           </span>
+                          {rrVendor && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                              <Store className="w-3 h-3 text-[#22A8E3]" />
+                              {rrVendor.storeName}
+                            </span>
+                          )}
+                          {rr.actorRole && (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-extrabold uppercase">
+                              By {rr.actorRole}: {rr.actorName || ""}
+                            </span>
+                          )}
                           <span className="text-xs font-extrabold text-[#091322]">
                             {formatLKR(rr.amount)}
                           </span>
@@ -960,7 +1358,8 @@ export default function AdminPanelPage() {
                       requestType={rr.requestType}
                     />
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -979,6 +1378,158 @@ export default function AdminPanelPage() {
               </p>
             </div>
             <LiveChatPanel mode="admin" />
+          </div>
+        )}
+
+        {/* 4D. PERMANENT AUDIT LOG (WHO CANCELLED / APPROVED / OVERRODE) */}
+        {activeTab === "audit" && (
+          <div className="space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
+                  <History className="w-5 h-5 text-[#22A8E3]" />
+                  Platform Governance &amp; Audit Log ({filteredAuditLogs.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Tamper-evident database trail tracking exactly who cancelled
+                  orders, resolved returns, or verified payments.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#22A8E3] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={auditSearch}
+                    onChange={(e) => {
+                      setAuditSearch(e.target.value);
+                      setAuditPage(1);
+                    }}
+                    placeholder="Order #, actor, store..."
+                    className="rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs font-semibold w-48 focus:outline-none focus:border-[#22A8E3]"
+                  />
+                </div>
+                <select
+                  value={auditFilter}
+                  onChange={(e) => {
+                    setAuditFilter(
+                      e.target.value as
+                        | "all"
+                        | "cancellations"
+                        | "returns"
+                        | "payments"
+                    );
+                    setAuditPage(1);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
+                >
+                  <option value="all">All Events</option>
+                  <option value="cancellations">Cancellations Only</option>
+                  <option value="returns">Returns Only</option>
+                  <option value="payments">Payments Only</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void refreshAuditLogs()}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#EFF8FD] text-[#0E89C2] text-xs font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Refresh
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+              {filteredAuditLogs.length === 0 ? (
+                <div className="p-12 text-center text-xs text-slate-500">
+                  No audit events recorded yet. Cancellations, return approvals,
+                  and payment verifications will appear here automatically.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {filteredAuditLogs
+                    .slice((auditPage - 1) * PAGE_SIZE, auditPage * PAGE_SIZE)
+                    .map((log) => (
+                      <div
+                        key={log.id}
+                        className="p-4 sm:p-5 flex flex-col md:flex-row md:items-start justify-between gap-3 hover:bg-[#F9FCFE]"
+                      >
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={cn(
+                                "px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
+                                log.actorRole === "admin"
+                                  ? "bg-[#091322] text-[#38BDF8]"
+                                  : log.actorRole === "vendor"
+                                  ? "bg-amber-50 text-amber-800"
+                                  : "bg-[#EFF8FD] text-[#0E89C2]"
+                              )}
+                            >
+                              {log.actorRole}
+                            </span>
+                            <span className="text-xs font-extrabold text-[#091322]">
+                              {log.actorName}
+                            </span>
+                            {log.actorEmail && (
+                              <span className="text-[11px] text-slate-400">
+                                ({log.actorEmail})
+                              </span>
+                            )}
+                            <span
+                              className={cn(
+                                "px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase",
+                                log.action.includes("cancel")
+                                  ? "bg-rose-50 text-rose-700"
+                                  : log.action.includes("return")
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-slate-100 text-slate-600"
+                              )}
+                            >
+                              {log.action.replace(/_/g, " ")}
+                            </span>
+                            {log.orderNumber && (
+                              <span className="text-[11px] font-extrabold text-[#0E89C2]">
+                                {log.orderNumber}
+                              </span>
+                            )}
+                            {log.vendorName && (
+                              <span className="text-[11px] font-semibold text-slate-500">
+                                • {log.vendorName}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-xs font-bold text-[#091322]">
+                            {log.summary}
+                          </p>
+                          {log.reason && (
+                            <p className="text-[11px] text-slate-600 bg-[#F7FBFE] border border-slate-100 rounded-lg px-2.5 py-1 inline-block">
+                              <strong>Reason:</strong> {log.reason}
+                            </p>
+                          )}
+                        </div>
+
+                        <span className="text-[11px] font-semibold text-slate-400 shrink-0 whitespace-nowrap">
+                          {new Date(log.createdAt).toLocaleString("en-LK", {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+
+            <Pagination
+              currentPage={auditPage}
+              totalItems={filteredAuditLogs.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setAuditPage}
+              itemLabel="events"
+            />
           </div>
         )}
 
@@ -1137,6 +1688,100 @@ export default function AdminPanelPage() {
               Save Changes to Supabase
             </button>
           </form>
+        )}
+
+        {/* ADMIN FORCE-CANCEL MODAL */}
+        {forceCancelModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+              onClick={() => !forceCancelling && setForceCancelModal(null)}
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (forceCancelling) return;
+                setForceCancelling(true);
+                const ok = await sellerCancelOrderItem(
+                  forceCancelModal.orderId,
+                  forceCancelModal.itemId,
+                  forceCancelReason
+                );
+                setForceCancelling(false);
+                if (ok) {
+                  setForceCancelModal(null);
+                  setForceCancelReason("");
+                }
+              }}
+              className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-rose-200 p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
+                  <ShieldAlert className="w-5 h-5 text-rose-600" />
+                  Admin Force-Cancel Override
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => !forceCancelling && setForceCancelModal(null)}
+                  className="p-1.5 rounded-xl bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-900 space-y-1">
+                <p>
+                  <strong>Order:</strong> {forceCancelModal.orderNumber} (
+                  {forceCancelModal.vendorName})
+                </p>
+                <p>
+                  <strong>Item:</strong> {forceCancelModal.productTitle}
+                </p>
+                <p>
+                  <strong>Current Status:</strong>{" "}
+                  <span className="uppercase font-extrabold">
+                    {forceCancelModal.currentStatus}
+                  </span>
+                </p>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                This Admin override cancels the item immediately (even if
+                already confirmed/packed/shipped), restores product stock, logs
+                your identity in the permanent <strong>Audit Log</strong>, and
+                emails the customer.
+              </p>
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Admin Audit Reason *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={forceCancelReason}
+                  onChange={(e) => setForceCancelReason(e.target.value)}
+                  placeholder="e.g., Customer complaint resolved — seller failed to respond to emergency cancel request..."
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium focus:outline-none focus:border-rose-400"
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={forceCancelling}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {forceCancelling
+                    ? "Force-Cancelling & Logging..."
+                    : "Confirm Admin Force Cancel"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForceCancelModal(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-[#091322] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </form>
+          </div>
         )}
       </main>
     </div>

@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AuditLogEntry,
   CartItem,
   Category,
   Order,
@@ -140,6 +141,8 @@ interface MarketplaceContextValue {
   payouts: PayoutRequest[];
   reviews: ProductReview[];
   returnRequests: ReturnRequest[];
+  auditLogs: AuditLogEntry[];
+  refreshAuditLogs: () => Promise<void>;
   cart: CartItem[];
   wishlist: string[];
   followedVendorIds: string[];
@@ -395,6 +398,8 @@ function mapOrder(row: any): Order {
       status: oi.status,
       deliveredAt: oi.delivered_at || null,
       updatedAt: oi.updated_at || null,
+      cancelledByRole: oi.cancelled_by_role || null,
+      cancelledByName: oi.cancelled_by_name || null,
     })),
   };
 }
@@ -417,6 +422,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
   // 100% Live Supabase user-owned state (ZERO localStorage!)
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -741,6 +747,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
             requestType: rr.request_type as ReturnRequest["requestType"],
             reason: String(rr.reason),
             status: rr.status as ReturnRequestStatus,
+            actorRole: rr.actor_role ? String(rr.actor_role) : null,
+            actorName: rr.actor_name ? String(rr.actor_name) : null,
             createdAt: String(rr.created_at || "").slice(0, 10),
           }))
         );
@@ -794,6 +802,75 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const getVendorById = (id: string) => vendors.find((v) => v.id === id);
   const getProductById = (id: string) => products.find((p) => p.id === id);
+
+  const refreshAuditLogs = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("audit_logs")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (!error && data) {
+      setAuditLogs(
+        data.map((a: Record<string, unknown>) => ({
+          id: String(a.id),
+          action: String(a.action),
+          actorId: a.actor_id ? String(a.actor_id) : null,
+          actorName: String(a.actor_name || "User"),
+          actorEmail: String(a.actor_email || ""),
+          actorRole: (a.actor_role as AuditLogEntry["actorRole"]) || "system",
+          entityType: String(a.entity_type || ""),
+          entityId: String(a.entity_id || ""),
+          orderNumber: a.order_number ? String(a.order_number) : null,
+          vendorId: a.vendor_id ? String(a.vendor_id) : null,
+          vendorName: a.vendor_name ? String(a.vendor_name) : null,
+          summary: String(a.summary || ""),
+          reason: String(a.reason || ""),
+          createdAt: String(a.created_at || ""),
+        }))
+      );
+    }
+  }, [supabase]);
+
+  const recordAudit = useCallback(
+    async (entry: {
+      action: string;
+      entityType: string;
+      entityId: string;
+      orderNumber?: string | null;
+      vendorId?: string | null;
+      vendorName?: string | null;
+      summary: string;
+      reason?: string;
+    }) => {
+      if (!currentUser) return;
+      const { error } = await supabase.from("audit_logs").insert({
+        action: entry.action,
+        actor_id: currentUser.id,
+        actor_name: currentUser.name,
+        actor_email: currentUser.email,
+        actor_role: currentUser.role,
+        entity_type: entry.entityType,
+        entity_id: entry.entityId,
+        order_number: entry.orderNumber || null,
+        vendor_id: entry.vendorId || null,
+        vendor_name: entry.vendorName || null,
+        summary: entry.summary,
+        reason: entry.reason || "",
+      });
+      if (!error && currentUser.role === "admin") {
+        void refreshAuditLogs();
+      }
+    },
+    [supabase, currentUser, refreshAuditLogs]
+  );
+
+  useEffect(() => {
+    if (currentUser?.role === "admin") {
+      void refreshAuditLogs();
+    } else {
+      setAuditLogs([]);
+    }
+  }, [currentUser?.role, refreshAuditLogs]);
 
   // Sync live unread chat message counts & real-time incoming alerts
   const refreshUnreadChats = useCallback(
@@ -1662,7 +1739,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       prev.map((o) => ({
         ...o,
         items: o.items.map((i) =>
-          i.id === itemId ? { ...i, status: "cancelled", updatedAt: nowIso } : i
+          i.id === itemId
+            ? {
+                ...i,
+                status: "cancelled",
+                cancelledByRole: "customer",
+                cancelledByName: currentUser.name,
+                updatedAt: nowIso,
+              }
+            : i
         ),
       }))
     );
@@ -1682,6 +1767,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           requestType: "cancellation",
           reason: cleanReason,
           status: "approved",
+          actorRole: "customer",
+          actorName: currentUser.name,
           createdAt: nowIso.slice(0, 10),
         },
         ...prev.filter(
@@ -1718,11 +1805,18 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     reason: string
   ): Promise<boolean> => {
     if (!currentUser) return false;
+    const isAdminActor = currentUser.role === "admin";
     const parentOrder = orders.find((o) => o.id === orderId);
     const targetItem = parentOrder?.items.find((i) => i.id === itemId);
+    const itemVendor = targetItem
+      ? vendors.find((v) => v.id === targetItem.vendorId)
+      : undefined;
 
     const cleanReason =
-      reason.trim() || "Cancelled by seller upon customer emergency request";
+      reason.trim() ||
+      (isAdminActor
+        ? "Force-cancelled by SHODEPSO Admin"
+        : "Cancelled by seller upon customer emergency request");
     const { error } = await supabase.rpc("seller_cancel_order_item", {
       target_item_id: itemId,
       cancel_reason: cleanReason,
@@ -1734,6 +1828,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
 
     const nowIso = new Date().toISOString();
+    const actorRole = isAdminActor ? "admin" : "vendor";
+    const actorName = isAdminActor
+      ? currentUser.name
+      : itemVendor?.storeName || currentUser.name;
+
     setOrders((prev) =>
       prev.map((o) =>
         o.id === orderId
@@ -1741,7 +1840,13 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
               ...o,
               items: o.items.map((i) =>
                 i.id === itemId
-                  ? { ...i, status: "cancelled", updatedAt: nowIso }
+                  ? {
+                      ...i,
+                      status: "cancelled",
+                      cancelledByRole: actorRole,
+                      cancelledByName: actorName,
+                      updatedAt: nowIso,
+                    }
                   : i
               ),
             }
@@ -1764,6 +1869,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           requestType: "cancellation",
           reason: cleanReason,
           status: "approved",
+          actorRole,
+          actorName,
           createdAt: nowIso.slice(0, 10),
         },
         ...prev.filter(
@@ -1782,13 +1889,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           orderNumber: parentOrder.orderNumber,
           updatedProductTitle: targetItem.productTitle,
           cancelReason: cleanReason,
-          cancelledBy: "seller",
+          cancelledBy: isAdminActor ? "admin" : "seller",
         }),
       }).catch(() => {});
     }
 
+    if (isAdminActor) {
+      void refreshAuditLogs();
+    }
+
     notify(
-      "Order item cancelled by seller — stock restored & customer notified by email!",
+      isAdminActor
+        ? "Order item force-cancelled by Admin — logged in Audit Log & customer emailed!"
+        : "Order item cancelled by seller — stock restored & customer notified by email!",
       "success"
     );
     return true;
@@ -1988,6 +2101,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     returnId: string,
     status: ReturnRequestStatus
   ) => {
+    const target = returnRequests.find((r) => r.id === returnId);
+    const targetVendor = target
+      ? vendors.find((v) => v.id === target.vendorId)
+      : undefined;
+
     const { error } = await supabase
       .from("return_requests")
       .update({ status, updated_at: new Date().toISOString() })
@@ -2000,6 +2118,18 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     setReturnRequests((prev) =>
       prev.map((r) => (r.id === returnId ? { ...r, status } : r))
     );
+    if (target) {
+      void recordAudit({
+        action: `return_${status}`,
+        entityType: "return_request",
+        entityId: returnId,
+        orderNumber: target.orderNumber,
+        vendorId: target.vendorId,
+        vendorName: targetVendor?.storeName || "Store",
+        summary: `Marked return for "${target.productTitle}" as ${status.toUpperCase()}`,
+        reason: target.reason,
+      });
+    }
     notify(`Return request marked ${status.toUpperCase()}`, "success");
   };
 
@@ -2580,6 +2710,14 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       notify(error.message, "warning");
       return;
     }
+    const targetOrder = orders.find((o) => o.id === orderId);
+    void recordAudit({
+      action: "payment_verified",
+      entityType: "order",
+      entityId: orderId,
+      orderNumber: targetOrder?.orderNumber || null,
+      summary: `Verified payment and marked order ${targetOrder?.orderNumber || orderId} as PAID`,
+    });
     await refreshData();
     notify("Payment verified & marked PAID!", "success");
   };
@@ -2651,6 +2789,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         payouts,
         reviews,
         returnRequests,
+        auditLogs,
+        refreshAuditLogs,
         cart,
         wishlist,
         followedVendorIds,

@@ -124,6 +124,8 @@ export interface OrderItem {
   status: OrderItemStatus;
   deliveredAt?: string | null;
   updatedAt?: string | null;
+  cancelledByRole?: string | null;
+  cancelledByName?: string | null;
 }
 
 export interface Order {
@@ -187,6 +189,25 @@ export interface ReturnRequest {
   requestType: ReturnRequestType;
   reason: string;
   status: ReturnRequestStatus;
+  actorRole?: string | null;
+  actorName?: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  actorId?: string | null;
+  actorName: string;
+  actorEmail: string;
+  actorRole: "customer" | "vendor" | "admin" | "system";
+  entityType: string;
+  entityId: string;
+  orderNumber?: string | null;
+  vendorId?: string | null;
+  vendorName?: string | null;
+  summary: string;
+  reason?: string;
   createdAt: string;
 }
 
