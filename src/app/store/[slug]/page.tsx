@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -23,8 +23,16 @@ const STORE_PAGE_SIZE = 8;
 
 export default function VendorStorefrontPage() {
   const params = useParams<{ slug: string }>();
-  const { vendors, products, followedVendorIds, toggleFollowVendor } = useMarketplace();
+  const router = useRouter();
+  const {
+    vendors,
+    products,
+    followedVendorIds,
+    toggleFollowVendor,
+    startVendorChat,
+  } = useMarketplace();
   const [page, setPage] = useState(1);
+  const [openingChat, setOpeningChat] = useState(false);
 
   const vendor = vendors.find((v) => v.slug === params.slug);
 
@@ -107,26 +115,46 @@ export default function VendorStorefrontPage() {
             </div>
 
             <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => toggleFollowVendor(vendor.id)}
-                className={cn(
-                  "px-6 py-3 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 transition-all cursor-pointer",
-                  isFollowing
-                    ? "bg-white text-[#091322]"
-                    : "shodepso-cyan-gradient text-white shadow-lg shadow-[#22A8E3]/30"
-                )}
-              >
-                {isFollowing ? (
-                  <>
-                    <Check className="w-4 h-4 text-[#22A8E3]" /> Following Store
-                  </>
-                ) : (
-                  <>
-                    <Plus className="w-4 h-4" /> Follow Store
-                  </>
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={openingChat}
+                  onClick={async () => {
+                    setOpeningChat(true);
+                    const convId = await startVendorChat({
+                      vendorId: vendor.id,
+                      vendorName: vendor.storeName,
+                      subject: `Store Inquiry — ${vendor.storeName}`,
+                    });
+                    setOpeningChat(false);
+                    if (convId) router.push(`/messages?c=${convId}`);
+                  }}
+                  className="px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold inline-flex items-center gap-2 transition-all cursor-pointer disabled:opacity-60"
+                >
+                  <MessageSquare className="w-4 h-4 text-[#38BDF8]" />
+                  {openingChat ? "Opening..." : "Chat with Store"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleFollowVendor(vendor.id)}
+                  className={cn(
+                    "px-6 py-3 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 transition-all cursor-pointer",
+                    isFollowing
+                      ? "bg-white text-[#091322]"
+                      : "shodepso-cyan-gradient text-white shadow-lg shadow-[#22A8E3]/30"
+                  )}
+                >
+                  {isFollowing ? (
+                    <>
+                      <Check className="w-4 h-4 text-[#22A8E3]" /> Following Store
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4" /> Follow Store
+                    </>
+                  )}
+                </button>
+              </div>
               <span className="text-[11px] text-sky-200/80">
                 {vendor.followers.toLocaleString()} followers
               </span>

@@ -1,0 +1,822 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  Store,
+  User,
+  X,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { useMarketplace } from "@/context/MarketplaceContext";
+import {
+  ChatMessage,
+  Conversation,
+  ConversationStatus,
+  ConversationType,
+} from "@/types/marketplace";
+import { cn } from "@/lib/utils";
+
+interface LiveChatPanelProps {
+  mode: "customer" | "vendor" | "admin";
+  vendorId?: string;
+  initialConversationId?: string | null;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function mapConversation(row: any): Conversation {
+  return {
+    id: String(row.id),
+    conversationType: row.conversation_type as ConversationType,
+    customerId: String(row.customer_id),
+    customerName: String(row.customer_name || "Customer"),
+    customerEmail: String(row.customer_email || ""),
+    vendorId: row.vendor_id ? String(row.vendor_id) : null,
+    vendorName: row.vendor_name ? String(row.vendor_name) : null,
+    subject: String(row.subject || "General Inquiry"),
+    orderNumber: row.order_number ? String(row.order_number) : null,
+    status: (row.status as ConversationStatus) || "open",
+    lastMessage: String(row.last_message || ""),
+    lastMessageAt: String(row.last_message_at || row.created_at || ""),
+    createdAt: String(row.created_at || ""),
+  };
+}
+
+function mapMessage(row: any): ChatMessage {
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    senderId: String(row.sender_id),
+    senderRole: row.sender_role as ChatMessage["senderRole"],
+    senderName: String(row.sender_name || "User"),
+    body: String(row.body || ""),
+    createdAt: String(row.created_at || ""),
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+function formatTime(iso: string) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-LK", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function LiveChatPanel({
+  mode,
+  vendorId,
+  initialConversationId,
+}: LiveChatPanelProps) {
+  const supabase = useMemo(() => createClient(), []);
+  const { currentUser, notify, startAdminComplaint, orders } = useMarketplace();
+
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialConversationId || null
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loadingMsgs, setLoadingMsgs] = useState(false);
+
+  const [filter, setFilter] = useState<"all" | "vendor_chat" | "admin_complaint">(
+    mode === "admin" ? "admin_complaint" : "all"
+  );
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  // New Admin Complaint modal (Customer mode)
+  const [complaintOpen, setComplaintOpen] = useState(false);
+  const [complaintSubject, setComplaintSubject] = useState("");
+  const [complaintOrderNo, setComplaintOrderNo] = useState("");
+  const [complaintBody, setComplaintBody] = useState("");
+  const [submittingComplaint, setSubmittingComplaint] = useState(false);
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (initialConversationId) {
+      setSelectedId(initialConversationId);
+    }
+  }, [initialConversationId]);
+
+  const loadConversations = useCallback(async () => {
+    if (!currentUser) return;
+    setLoadingList(true);
+    try {
+      let query = supabase
+        .from("conversations")
+        .select("*")
+        .order("last_message_at", { ascending: false });
+
+      if (mode === "customer") {
+        query = query.eq("customer_id", currentUser.id);
+      } else if (mode === "vendor" && vendorId) {
+        query = query
+          .eq("vendor_id", vendorId)
+          .eq("conversation_type", "vendor_chat");
+      }
+
+      const { data, error } = await query;
+      if (!error && data) {
+        const mapped = data.map(mapConversation);
+        setConversations(mapped);
+        if (!selectedId && mapped.length > 0 && !initialConversationId) {
+          // On desktop auto-select first conversation
+          if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+            setSelectedId(mapped[0].id);
+          }
+        }
+      }
+    } finally {
+      setLoadingList(false);
+    }
+  }, [supabase, currentUser, mode, vendorId, selectedId, initialConversationId]);
+
+  useEffect(() => {
+    void loadConversations();
+  }, [loadConversations]);
+
+  // Load messages for selected conversation
+  const loadMessages = useCallback(
+    async (convId: string) => {
+      setLoadingMsgs(true);
+      try {
+        const { data, error } = await supabase
+          .from("messages")
+          .select("*")
+          .eq("conversation_id", convId)
+          .order("created_at", { ascending: true });
+
+        if (!error && data) {
+          setMessages(data.map(mapMessage));
+        }
+      } finally {
+        setLoadingMsgs(false);
+      }
+    },
+    [supabase]
+  );
+
+  useEffect(() => {
+    if (selectedId) {
+      void loadMessages(selectedId);
+    } else {
+      setMessages([]);
+    }
+  }, [selectedId, loadMessages]);
+
+  // Auto-scroll to bottom when messages change
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  // Real-time subscription for new messages in active conversation + conversation updates
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const channel = supabase
+      .channel(`shodepso-chat-${mode}-${currentUser.id}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages" },
+        (payload) => {
+          const incoming = mapMessage(payload.new);
+          if (incoming.conversationId === selectedId) {
+            setMessages((prev) =>
+              prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+            );
+          }
+          setConversations((prev) => {
+            const exists = prev.some((c) => c.id === incoming.conversationId);
+            if (!exists) {
+              void loadConversations();
+              return prev;
+            }
+            return prev
+              .map((c) =>
+                c.id === incoming.conversationId
+                  ? {
+                      ...c,
+                      lastMessage: incoming.body.slice(0, 160),
+                      lastMessageAt: incoming.createdAt,
+                    }
+                  : c
+              )
+              .sort(
+                (a, b) =>
+                  new Date(b.lastMessageAt).getTime() -
+                  new Date(a.lastMessageAt).getTime()
+              );
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "conversations" },
+        () => {
+          void loadConversations();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, currentUser, mode, selectedId, loadConversations]);
+
+  const filteredConversations = useMemo(() => {
+    if (filter === "all") return conversations;
+    return conversations.filter((c) => c.conversationType === filter);
+  }, [conversations, filter]);
+
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === selectedId) || null,
+    [conversations, selectedId]
+  );
+
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || !activeConversation || !draft.trim() || sending) return;
+
+    const bodyText = draft.trim();
+    const senderRole: ChatMessage["senderRole"] =
+      mode === "admin" ? "admin" : mode === "vendor" ? "vendor" : "customer";
+    const senderName =
+      mode === "admin"
+        ? "SHODEPSO Admin Support"
+        : mode === "vendor"
+        ? activeConversation.vendorName || currentUser.name
+        : currentUser.name;
+
+    setSending(true);
+    setDraft("");
+
+    const { data: inserted, error } = await supabase
+      .from("messages")
+      .insert({
+        conversation_id: activeConversation.id,
+        sender_id: currentUser.id,
+        sender_role: senderRole,
+        sender_name: senderName,
+        body: bodyText,
+      })
+      .select("*")
+      .single();
+
+    setSending(false);
+
+    if (error || !inserted) {
+      setDraft(bodyText);
+      notify(error?.message || "Failed to send message", "warning");
+      return;
+    }
+
+    const mapped = mapMessage(inserted);
+    setMessages((prev) =>
+      prev.some((m) => m.id === mapped.id) ? prev : [...prev, mapped]
+    );
+    setConversations((prev) =>
+      prev
+        .map((c) =>
+          c.id === activeConversation.id
+            ? {
+                ...c,
+                lastMessage: bodyText.slice(0, 160),
+                lastMessageAt: mapped.createdAt,
+              }
+            : c
+        )
+        .sort(
+          (a, b) =>
+            new Date(b.lastMessageAt).getTime() -
+            new Date(a.lastMessageAt).getTime()
+        )
+    );
+  };
+
+  const handleUpdateStatus = async (status: ConversationStatus) => {
+    if (!activeConversation) return;
+    const { error } = await supabase
+      .from("conversations")
+      .update({ status })
+      .eq("id", activeConversation.id);
+
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+
+    setConversations((prev) =>
+      prev.map((c) => (c.id === activeConversation.id ? { ...c, status } : c))
+    );
+    notify(`Conversation marked ${status.toUpperCase()}`, "success");
+  };
+
+  const handleCreateComplaint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!complaintSubject.trim() || !complaintBody.trim() || submittingComplaint)
+      return;
+    setSubmittingComplaint(true);
+    const newId = await startAdminComplaint({
+      subject: complaintSubject,
+      orderNumber: complaintOrderNo || undefined,
+      initialMessage: complaintBody,
+    });
+    setSubmittingComplaint(false);
+    if (newId) {
+      setComplaintOpen(false);
+      setComplaintSubject("");
+      setComplaintOrderNo("");
+      setComplaintBody("");
+      setFilter("all");
+      await loadConversations();
+      setSelectedId(newId);
+    }
+  };
+
+  const myOrdersForSelect = useMemo(() => {
+    if (!currentUser) return [];
+    return orders.filter(
+      (o) =>
+        o.customerId === currentUser.id ||
+        o.customerEmail.toLowerCase() === currentUser.email.toLowerCase()
+    );
+  }, [orders, currentUser]);
+
+  return (
+    <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col lg:flex-row min-h-[580px] max-h-[760px]">
+      {/* Left Pane: Conversation List */}
+      <div
+        className={cn(
+          "w-full lg:w-80 xl:w-96 border-b lg:border-b-0 lg:border-r border-slate-100 flex flex-col bg-[#F9FCFF]",
+          selectedId ? "hidden lg:flex" : "flex"
+        )}
+      >
+        <div className="p-4 border-b border-slate-100 bg-white space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-[#091322] flex items-center gap-1.5">
+                {mode === "admin" ? (
+                  <ShieldAlert className="w-4 h-4 text-[#22A8E3]" />
+                ) : (
+                  <MessageSquare className="w-4 h-4 text-[#22A8E3]" />
+                )}
+                {mode === "admin"
+                  ? "Complaints & Support Desk"
+                  : mode === "vendor"
+                  ? "Customer Store Inbox"
+                  : "My Messages & Complaints"}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Real-time Supabase Live Chat
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadConversations()}
+              title="Refresh chats"
+              className="p-2 rounded-xl bg-[#EFF8FD] hover:bg-[#dff2fc] text-[#0E89C2] cursor-pointer"
+            >
+              <RefreshCw
+                className={cn("w-3.5 h-3.5", loadingList && "animate-spin")}
+              />
+            </button>
+          </div>
+
+          {mode === "customer" && (
+            <button
+              type="button"
+              onClick={() => setComplaintOpen(true)}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#091322] hover:bg-[#10203a] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-[#38BDF8]" />
+              Submit Complaint / Chat with Admin
+            </button>
+          )}
+
+          {(mode === "customer" || mode === "admin") && (
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-bold">
+              {(mode === "admin"
+                ? ([
+                    ["admin_complaint", "Complaints"],
+                    ["vendor_chat", "Store Chats"],
+                    ["all", "All"],
+                  ] as const)
+                : ([
+                    ["all", "All"],
+                    ["vendor_chat", "Stores"],
+                    ["admin_complaint", "Admin"],
+                  ] as const)
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setFilter(key)}
+                  className={cn(
+                    "py-1.5 rounded-lg transition-all cursor-pointer",
+                    filter === key
+                      ? "bg-white text-[#091322] shadow-xs"
+                      : "text-slate-500 hover:text-[#091322]"
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          {loadingList && conversations.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">
+              Loading conversations...
+            </div>
+          ) : filteredConversations.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <MessageSquare className="w-8 h-8 text-[#22A8E3]/50 mx-auto" />
+              <p className="text-xs font-bold text-[#091322]">
+                No conversations yet
+              </p>
+              <p className="text-[11px] text-slate-500">
+                {mode === "customer"
+                  ? "Message any seller store from a product or order page, or submit a complaint to Admin."
+                  : mode === "vendor"
+                  ? "When buyers message your store or request an emergency cancellation, chats appear here instantly."
+                  : "Customer complaints and support tickets will appear here in real time."}
+              </p>
+            </div>
+          ) : (
+            filteredConversations.map((conv) => {
+              const isSelected = conv.id === selectedId;
+              const isComplaint = conv.conversationType === "admin_complaint";
+              const title =
+                mode === "customer"
+                  ? isComplaint
+                    ? "SHODEPSO Admin Support"
+                    : conv.vendorName || "Seller Store"
+                  : conv.customerName;
+
+              return (
+                <button
+                  key={conv.id}
+                  type="button"
+                  onClick={() => setSelectedId(conv.id)}
+                  className={cn(
+                    "w-full text-left p-4 transition-colors cursor-pointer space-y-1.5",
+                    isSelected
+                      ? "bg-[#EFF8FD] border-l-4 border-[#22A8E3]"
+                      : "hover:bg-white"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#091322] truncate">
+                      {isComplaint ? (
+                        <ShieldAlert className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      ) : (
+                        <Store className="w-3.5 h-3.5 text-[#22A8E3] shrink-0" />
+                      )}
+                      <span className="truncate">{title}</span>
+                    </span>
+                    <span
+                      className={cn(
+                        "px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0",
+                        conv.status === "open"
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-slate-200 text-slate-600"
+                      )}
+                    >
+                      {conv.status}
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] font-bold text-[#0E89C2] truncate">
+                    {conv.subject}
+                  </p>
+
+                  {conv.orderNumber && (
+                    <span className="inline-block px-2 py-0.5 rounded-md bg-[#091322]/5 text-[#091322] text-[10px] font-bold">
+                      Order {conv.orderNumber}
+                    </span>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {conv.lastMessage || "Start chatting..."}
+                    </p>
+                    <span className="text-[10px] text-slate-400 shrink-0">
+                      {formatTime(conv.lastMessageAt)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Right Pane: Active Thread */}
+      <div
+        className={cn(
+          "flex-1 flex flex-col bg-white min-h-[480px]",
+          selectedId ? "flex" : "hidden lg:flex"
+        )}
+      >
+        {!activeConversation ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+            <div className="w-14 h-14 rounded-2xl bg-[#EFF8FD] flex items-center justify-center">
+              <MessageSquare className="w-7 h-7 text-[#22A8E3]" />
+            </div>
+            <h3 className="text-base font-extrabold text-[#091322]">
+              Select a conversation to start chatting
+            </h3>
+            <p className="text-xs text-slate-500 max-w-sm">
+              All messages are synced live with Supabase Realtime so customers,
+              verified sellers, and SHODEPSO Admin stay connected instantly.
+            </p>
+            {mode === "customer" && (
+              <button
+                type="button"
+                onClick={() => setComplaintOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> New Complaint to Admin
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Thread Header */}
+            <div className="px-5 py-3.5 border-b border-slate-100 bg-[#091322] text-white flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(null)}
+                  className="lg:hidden p-1.5 rounded-lg bg-white/10 text-white cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-extrabold truncate">
+                      {mode === "customer"
+                        ? activeConversation.conversationType ===
+                          "admin_complaint"
+                          ? "SHODEPSO Admin Support"
+                          : activeConversation.vendorName || "Seller Store"
+                        : `${activeConversation.customerName} (${activeConversation.customerEmail})`}
+                    </h3>
+                    {activeConversation.orderNumber && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#22A8E3]/25 text-[#38BDF8] text-[10px] font-extrabold">
+                        {activeConversation.orderNumber}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-sky-200/80 truncate">
+                    {activeConversation.subject}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {activeConversation.status === "open" ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleUpdateStatus("resolved")}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-extrabold cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Mark Resolved
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleUpdateStatus("open")}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 text-[11px] font-bold cursor-pointer"
+                  >
+                    Re-open Thread
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Messages Feed */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#F7FBFE]">
+              {loadingMsgs ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Loading messages...
+                </div>
+              ) : messages.length === 0 ? (
+                <div className="py-12 text-center space-y-1">
+                  <p className="text-xs font-bold text-[#091322]">
+                    No messages yet in this thread
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Type your message below to begin!
+                  </p>
+                </div>
+              ) : (
+                messages.map((msg) => {
+                  const isMine = msg.senderId === currentUser?.id;
+                  const roleLabel =
+                    msg.senderRole === "admin"
+                      ? "SHODEPSO Admin"
+                      : msg.senderRole === "vendor"
+                      ? "Seller Store"
+                      : "Customer";
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className={cn(
+                        "flex flex-col max-w-[82%]",
+                        isMine ? "ml-auto items-end" : "mr-auto items-start"
+                      )}
+                    >
+                      <div className="flex items-center gap-1.5 mb-1 px-1">
+                        <span className="text-[10px] font-extrabold text-slate-600 inline-flex items-center gap-1">
+                          {msg.senderRole === "admin" ? (
+                            <ShieldAlert className="w-3 h-3 text-rose-500" />
+                          ) : msg.senderRole === "vendor" ? (
+                            <Store className="w-3 h-3 text-[#0E89C2]" />
+                          ) : (
+                            <User className="w-3 h-3 text-slate-400" />
+                          )}
+                          {msg.senderName}
+                        </span>
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 uppercase">
+                          {roleLabel}
+                        </span>
+                      </div>
+
+                      <div
+                        className={cn(
+                          "px-4 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap shadow-xs",
+                          isMine
+                            ? "shodepso-cyan-gradient text-white rounded-br-sm"
+                            : msg.senderRole === "admin"
+                            ? "bg-[#091322] text-white rounded-bl-sm"
+                            : "bg-white border border-slate-200/80 text-[#091322] rounded-bl-sm"
+                        )}
+                      >
+                        {msg.body}
+                      </div>
+
+                      <span className="text-[10px] text-slate-400 mt-1 px-1">
+                        {formatTime(msg.createdAt)}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Composer */}
+            <form
+              onSubmit={handleSendMessage}
+              className="p-3.5 border-t border-slate-100 bg-white flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                disabled={activeConversation.status === "closed"}
+                placeholder={
+                  activeConversation.status === "closed"
+                    ? "This thread is closed."
+                    : "Write a message..."
+                }
+                className="flex-1 rounded-xl border border-slate-200 bg-[#F7FBFE] px-4 py-2.5 text-xs font-medium text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+              />
+              <button
+                type="submit"
+                disabled={
+                  !draft.trim() || sending || activeConversation.status === "closed"
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Send
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+
+      {/* New Admin Complaint Modal */}
+      {complaintOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+            onClick={() => !submittingComplaint && setComplaintOpen(false)}
+          />
+          <form
+            onSubmit={handleCreateComplaint}
+            className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-[#22A8E3]/25 p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-500" />
+                Submit Complaint to SHODEPSO Admin
+              </h3>
+              <button
+                type="button"
+                onClick={() => setComplaintOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              Report an issue with an order, store, delivery, or payment. Our
+              Admin team will chat with you directly here.
+            </p>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Subject *
+              </label>
+              <input
+                required
+                value={complaintSubject}
+                onChange={(e) => setComplaintSubject(e.target.value)}
+                placeholder="e.g., Seller not responding / Wrong item / Payment issue"
+                className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Related Order # (Optional)
+              </label>
+              {myOrdersForSelect.length > 0 ? (
+                <select
+                  value={complaintOrderNo}
+                  onChange={(e) => setComplaintOrderNo(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
+                >
+                  <option value="">-- General / No Specific Order --</option>
+                  {myOrdersForSelect.map((o) => (
+                    <option key={o.id} value={o.orderNumber}>
+                      {o.orderNumber} ({o.items.length} item(s))
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  value={complaintOrderNo}
+                  onChange={(e) => setComplaintOrderNo(e.target.value)}
+                  placeholder="e.g., SHD-2026-1234"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
+                />
+              )}
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Complaint Details *
+              </label>
+              <textarea
+                required
+                rows={4}
+                value={complaintBody}
+                onChange={(e) => setComplaintBody(e.target.value)}
+                placeholder="Describe your issue clearly so SHODEPSO Admin can resolve it quickly..."
+                className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={submittingComplaint}
+                className="flex-1 py-2.5 rounded-xl bg-[#091322] hover:bg-[#10203a] text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+              >
+                {submittingComplaint ? "Submitting..." : "Send to Admin"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setComplaintOpen(false)}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-[#091322] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

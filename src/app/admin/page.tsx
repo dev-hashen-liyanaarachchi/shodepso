@@ -18,6 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   ShoppingBag,
   Sliders,
@@ -40,6 +41,7 @@ import {
   YAxis,
 } from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
+import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
 import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { cn, formatLKR } from "@/lib/utils";
@@ -50,6 +52,7 @@ type AdminTab =
   | "products"
   | "orders"
   | "returns"
+  | "complaints"
   | "payouts"
   | "cms";
 
@@ -262,6 +265,11 @@ export default function AdminPanelPage() {
       label: "Returns & Refunds",
       icon: RotateCcw,
       badge: pendingReturns.length,
+    },
+    {
+      id: "complaints",
+      label: "Complaints & Chat",
+      icon: ShieldAlert,
     },
     {
       id: "payouts",
@@ -948,6 +956,22 @@ export default function AdminPanelPage() {
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* 4C. COMPLAINTS & LIVE SUPPORT CHAT */}
+        {activeTab === "complaints" && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-base font-extrabold text-[#091322]">
+                Customer Complaints &amp; Live Support Chat
+              </h2>
+              <p className="text-xs text-slate-500">
+                Respond live to buyer complaints, resolve disputes, or inspect
+                store conversations in real time.
+              </p>
+            </div>
+            <LiveChatPanel mode="admin" />
           </div>
         )}
 

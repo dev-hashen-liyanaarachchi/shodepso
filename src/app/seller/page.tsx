@@ -17,6 +17,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  MessageSquare,
   Package,
   Pencil,
   Plus,
@@ -30,6 +31,7 @@ import {
   Upload,
   Wallet,
   X,
+  XCircle,
 } from "lucide-react";
 import {
   Area,
@@ -41,6 +43,7 @@ import {
   YAxis,
 } from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
+import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
 import { Pagination } from "@/components/ui/Pagination";
 import {
   useMarketplace,
@@ -50,7 +53,13 @@ import { OrderItemStatus, Product } from "@/types/marketplace";
 import { resolveMediaUrl } from "@/lib/r2";
 import { calcDiscountPercent, cn, formatLKR } from "@/lib/utils";
 
-type SellerTab = "overview" | "products" | "orders" | "payouts" | "settings";
+type SellerTab =
+  | "overview"
+  | "products"
+  | "orders"
+  | "messages"
+  | "payouts"
+  | "settings";
 
 const NEXT_STATUS: Record<OrderItemStatus, OrderItemStatus | null> = {
   pending: "confirmed",
@@ -79,6 +88,7 @@ export default function SellerCenterPage() {
     updateProductStockOrPrice,
     deleteProduct,
     updateOrderItemStatus,
+    sellerCancelOrderItem,
     requestPayout,
     updateVendorStoreProfile,
   } = useMarketplace();
@@ -122,6 +132,16 @@ export default function SellerCenterPage() {
   // Delete Confirmation Modal State
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+
+  // Seller Emergency Order Cancel Modal State
+  const [cancelModal, setCancelModal] = useState<{
+    orderId: string;
+    orderNumber: string;
+    itemId: string;
+    productTitle: string;
+  } | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancellingOrder, setCancellingOrder] = useState(false);
 
   useEffect(() => {
     if (accessibleVendors.length > 0 && !selectedVendorId) {
@@ -578,6 +598,7 @@ export default function SellerCenterPage() {
       badge: vendorProducts.length,
     },
     { id: "orders", label: "Orders", icon: ShoppingBag, badge: pendingShipCount },
+    { id: "messages", label: "Customer Chat", icon: MessageSquare },
     { id: "payouts", label: "Earnings & Payouts", icon: Wallet },
     { id: "settings", label: "Store Settings", icon: Settings },
   ];
@@ -1032,8 +1053,15 @@ export default function SellerCenterPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3">
-                        <span className="px-3 py-1.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-xs font-extrabold uppercase">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span
+                          className={cn(
+                            "px-3 py-1.5 rounded-full text-xs font-extrabold uppercase",
+                            item.status === "cancelled"
+                              ? "bg-rose-50 text-rose-700"
+                              : "bg-[#EFF8FD] text-[#0E89C2]"
+                          )}
+                        >
                           {item.status}
                         </span>
                         {next ? (
@@ -1046,11 +1074,34 @@ export default function SellerCenterPage() {
                           >
                             Mark as {next}
                           </button>
+                        ) : item.status === "cancelled" ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
+                            <XCircle className="w-4 h-4" /> Cancelled
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
                             <CheckCircle2 className="w-4 h-4" /> Completed
                           </span>
                         )}
+                        {item.status !== "delivered" &&
+                          item.status !== "cancelled" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCancelModal({
+                                  orderId: order.id,
+                                  orderNumber: order.orderNumber,
+                                  itemId: item.id,
+                                  productTitle: item.productTitle,
+                                });
+                                setCancelReason("");
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
+                              title="Cancel order upon customer emergency request"
+                            >
+                              <XCircle className="w-3.5 h-3.5" /> Cancel
+                            </button>
+                          )}
                       </div>
                     </div>
                   );
@@ -1065,6 +1116,22 @@ export default function SellerCenterPage() {
                 />
               </>
             )}
+          </div>
+        )}
+
+        {/* CUSTOMER MESSAGES (LIVE REALTIME INBOX) */}
+        {activeTab === "messages" && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-base font-extrabold text-[#091322]">
+                Customer Store Messages &amp; Emergency Cancellation Requests
+              </h2>
+              <p className="text-xs text-slate-500">
+                Reply live to buyers inquiring about products or requesting an
+                emergency cancellation on confirmed orders.
+              </p>
+            </div>
+            <LiveChatPanel mode="vendor" vendorId={vendor.id} />
           </div>
         )}
 
@@ -1320,6 +1387,85 @@ export default function SellerCenterPage() {
               )}
             </button>
           </form>
+        )}
+        {/* SELLER EMERGENCY ORDER CANCEL MODAL */}
+        {cancelModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+              onClick={() => !cancellingOrder && setCancelModal(null)}
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (cancellingOrder) return;
+                setCancellingOrder(true);
+                const ok = await sellerCancelOrderItem(
+                  cancelModal.orderId,
+                  cancelModal.itemId,
+                  cancelReason
+                );
+                setCancellingOrder(false);
+                if (ok) {
+                  setCancelModal(null);
+                  setCancelReason("");
+                }
+              }}
+              className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-rose-200 p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-[#091322]">
+                  Seller Order Cancellation
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => !cancellingOrder && setCancelModal(null)}
+                  className="p-1.5 rounded-xl bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-500">
+                Order <strong>{cancelModal.orderNumber}</strong> —{" "}
+                <strong className="text-[#091322]">
+                  {cancelModal.productTitle}
+                </strong>
+                . Cancelling will restore product stock and email the customer
+                automatically.
+              </p>
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Cancellation Reason *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g., Cancelled upon customer emergency message / out of stock..."
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium focus:outline-none focus:border-rose-400"
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={cancellingOrder}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {cancellingOrder
+                    ? "Cancelling & Emailing..."
+                    : "Confirm Seller Cancellation"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCancelModal(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-[#091322] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </form>
+          </div>
         )}
       </main>
 

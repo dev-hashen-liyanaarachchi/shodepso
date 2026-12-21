@@ -9,7 +9,7 @@ interface EmailOrderItem {
 }
 
 interface OrderEmailPayload {
-  type: "order_placed" | "status_update";
+  type: "order_placed" | "status_update" | "order_cancelled";
   to: string;
   customerName: string;
   orderNumber: string;
@@ -25,6 +25,8 @@ interface OrderEmailPayload {
   items?: EmailOrderItem[];
   updatedProductTitle?: string;
   newStatus?: string;
+  cancelReason?: string;
+  cancelledBy?: "customer" | "seller";
 }
 
 function formatRs(val: number): string {
@@ -183,6 +185,49 @@ function buildStatusUpdateHtml(payload: OrderEmailPayload): string {
 </html>`;
 }
 
+function buildOrderCancelledHtml(payload: OrderEmailPayload): string {
+  const byText =
+    payload.cancelledBy === "seller"
+      ? "the seller store upon your request"
+      : "your request prior to seller confirmation";
+
+  return `
+<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#F4FAFE;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:560px;margin:24px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #FECDD3;box-shadow:0 8px 30px rgba(9,19,34,0.08);">
+    <div style="background:#091322;padding:24px 28px;text-align:center;border-bottom:4px solid #E11D48;">
+      <img src="https://shodepso.com/shodepso-logo.png" alt="SHODEPSO" height="36" style="background:#FFFFFF;padding:5px 10px;border-radius:10px;margin-bottom:8px;" />
+      <h1 style="margin:0;color:#FFFFFF;font-size:20px;font-weight:800;">Order Item Cancelled</h1>
+      <p style="margin:6px 0 0;color:#FDA4AF;font-size:12px;font-weight:700;">Order #${escapeHtml(payload.orderNumber)}</p>
+    </div>
+    <div style="padding:28px;">
+      <p style="margin:0 0 16px;font-size:14px;color:#091322;line-height:1.6;">
+        Hi <strong>${escapeHtml(payload.customerName)}</strong>,<br/>
+        Your item <strong>${escapeHtml(payload.updatedProductTitle || "your order item")}</strong> has been cancelled by ${byText}.
+      </p>
+      <div style="background:#FFF1F2;border:1px solid #FECDD3;border-radius:14px;padding:14px 18px;margin-bottom:20px;">
+        <p style="margin:0 0 4px;font-size:11px;font-weight:800;text-transform:uppercase;color:#BE123C;">Cancellation Details</p>
+        <p style="margin:0;font-size:13px;color:#091322;line-height:1.6;">
+          <strong>Reason:</strong> ${escapeHtml(payload.cancelReason || "Cancelled upon request")}<br/>
+          ${payload.total ? `<strong>Item Amount:</strong> ${formatRs(payload.total)}` : ""}
+        </p>
+      </div>
+      <div style="text-align:center;margin-top:20px;">
+        <a href="https://shodepso.com/account?tab=returns" style="display:inline-block;background:#091322;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:800;padding:12px 26px;border-radius:12px;">
+          View Returns &amp; Cancellations →
+        </a>
+      </div>
+    </div>
+    <div style="background:#091322;padding:16px 28px;text-align:center;color:#94A3B8;font-size:11px;line-height:1.6;">
+      <strong style="color:#E2E8F0;">Please do not reply to this automated email (noreply@shodepso.com).</strong><br/>
+      Need help? Contact <a href="mailto:support@shodepso.com" style="color:#38BDF8;text-decoration:none;font-weight:700;">support@shodepso.com</a>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const payload = (await req.json()) as OrderEmailPayload;
@@ -213,10 +258,16 @@ export async function POST(req: NextRequest) {
     }
 
     const isPlaced = payload.type === "order_placed";
+    const isCancelled = payload.type === "order_cancelled";
     const statusLower = (payload.newStatus || "").toLowerCase();
 
-    // Only send status emails for shipped & delivered (skip confirmed/packed to avoid spam)
-    if (!isPlaced && statusLower !== "shipped" && statusLower !== "delivered") {
+    // Only send emails for placed, cancelled, shipped, and delivered
+    if (
+      !isPlaced &&
+      !isCancelled &&
+      statusLower !== "shipped" &&
+      statusLower !== "delivered"
+    ) {
       return NextResponse.json({
         skipped: true,
         reason: `Status '${statusLower}' does not trigger customer email`,
@@ -225,12 +276,16 @@ export async function POST(req: NextRequest) {
 
     const subject = isPlaced
       ? `SHODEPSO Order Confirmed — #${payload.orderNumber}`
+      : isCancelled
+      ? `Order Cancelled — #${payload.orderNumber}`
       : statusLower === "delivered"
       ? `Delivered! Your SHODEPSO Order #${payload.orderNumber} Has Arrived`
       : `Your SHODEPSO Order #${payload.orderNumber} Has Shipped!`;
 
     const html = isPlaced
       ? buildOrderPlacedHtml(payload)
+      : isCancelled
+      ? buildOrderCancelledHtml(payload)
       : buildStatusUpdateHtml(payload);
 
     const resendRes = await fetch("https://api.resend.com/emails", {

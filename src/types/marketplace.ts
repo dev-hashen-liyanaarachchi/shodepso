@@ -122,6 +122,8 @@ export interface OrderItem {
   commissionAmount: number;
   vendorEarning: number;
   status: OrderItemStatus;
+  deliveredAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface Order {
@@ -185,6 +187,35 @@ export interface ReturnRequest {
   requestType: ReturnRequestType;
   reason: string;
   status: ReturnRequestStatus;
+  createdAt: string;
+}
+
+export type ConversationType = "vendor_chat" | "admin_complaint";
+export type ConversationStatus = "open" | "resolved" | "closed";
+
+export interface Conversation {
+  id: string;
+  conversationType: ConversationType;
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  vendorId?: string | null;
+  vendorName?: string | null;
+  subject: string;
+  orderNumber?: string | null;
+  status: ConversationStatus;
+  lastMessage: string;
+  lastMessageAt: string;
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderRole: UserRole;
+  senderName: string;
+  body: string;
   createdAt: string;
 }
 

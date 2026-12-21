@@ -10,6 +10,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  MessageSquare,
   Package,
   RotateCcw,
   ShoppingCart,
@@ -269,6 +270,14 @@ function AccountHubContent() {
                     {myOrders.length}
                   </span>
                 )}
+              </Link>
+
+              <Link
+                href="/messages"
+                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-300 hover:bg-white/10 hover:text-white transition-all"
+              >
+                <MessageSquare className="w-4 h-4 text-[#38BDF8]" />
+                Messages &amp; Complaints
               </Link>
 
               <button

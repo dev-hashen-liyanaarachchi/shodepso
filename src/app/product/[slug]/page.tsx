@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -10,6 +10,7 @@ import {
   Heart,
   Lock,
   MapPin,
+  MessageSquare,
   Scale,
   ShieldCheck,
   ShoppingCart,
@@ -29,6 +30,7 @@ import {
 
 export default function ProductDetailPage() {
   const params = useParams<{ slug: string }>();
+  const router = useRouter();
   const {
     currentUser,
     products,
@@ -44,7 +46,9 @@ export default function ProductDetailPage() {
     addReview,
     hasPurchasedProduct,
     hasReviewedProduct,
+    startVendorChat,
   } = useMarketplace();
+  const [openingChat, setOpeningChat] = useState(false);
 
   const product = products.find((p) => p.slug === params.slug);
   const vendor = product ? getVendorById(product.vendorId) : null;
@@ -412,13 +416,33 @@ export default function ProductDetailPage() {
                   </div>
                 </div>
 
-                <Link
-                  href={`/store/${vendor.slug}`}
-                  className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-white/10 hover:bg-[#22A8E3] text-white text-xs font-bold transition-colors"
-                >
-                  <Store className="w-3.5 h-3.5" />
-                  Visit Seller Storefront
-                </Link>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={openingChat}
+                    onClick={async () => {
+                      setOpeningChat(true);
+                      const convId = await startVendorChat({
+                        vendorId: vendor.id,
+                        vendorName: vendor.storeName,
+                        subject: `Product Inquiry — ${product.title}`,
+                      });
+                      setOpeningChat(false);
+                      if (convId) router.push(`/messages?c=${convId}`);
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold transition-all hover:brightness-105 cursor-pointer disabled:opacity-60"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    {openingChat ? "Opening Chat..." : "Chat with Seller"}
+                  </button>
+                  <Link
+                    href={`/store/${vendor.slug}`}
+                    className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-white/10 hover:bg-[#22A8E3] text-white text-xs font-bold transition-colors"
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    Visit Seller Storefront
+                  </Link>
+                </div>
               </div>
             )}
           </div>

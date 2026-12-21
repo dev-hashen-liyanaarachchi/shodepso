@@ -11,6 +11,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  MessageSquare,
   Package,
   Search,
   ShieldCheck,
@@ -221,6 +222,16 @@ export function StoreHeader() {
               <Search className="w-4 h-4" />
             </button>
 
+            {/* Messages & Complaints Icon */}
+            <Link
+              href={currentUser ? "/messages" : "/auth"}
+              className="relative p-2 rounded-xl hover:bg-[#EFF8FD] text-[#091322] transition-colors"
+              aria-label="Messages & Complaints"
+              title="Messages & Admin Support"
+            >
+              <MessageSquare className="w-4 h-4" />
+            </Link>
+
             {/* Wishlist Icon */}
             <Link
               href={currentUser ? "/account?tab=wishlist" : "/auth"}
@@ -294,6 +305,14 @@ export function StoreHeader() {
                         >
                           <Package className="w-4 h-4 text-[#22A8E3]" />
                           My Orders
+                        </Link>
+                        <Link
+                          href="/messages"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#EFF8FD] hover:text-[#091322] rounded-xl"
+                        >
+                          <MessageSquare className="w-4 h-4 text-[#22A8E3]" />
+                          Messages &amp; Complaints
                         </Link>
                         <Link
                           href="/account?tab=wishlist"

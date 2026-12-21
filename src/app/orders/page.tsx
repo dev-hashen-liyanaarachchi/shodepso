@@ -1,14 +1,17 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   BadgeCheck,
   CheckCircle2,
   Clock,
+  MessageSquare,
   Package,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   Star,
   Truck,
   X,
@@ -31,6 +34,7 @@ const STEPS: { key: OrderItemStatus; label: string }[] = [
 ];
 
 export default function OrdersTrackingPage() {
+  const router = useRouter();
   const {
     orders,
     currentUser,
@@ -41,24 +45,23 @@ export default function OrdersTrackingPage() {
     cancelOrderItem,
     requestReturn,
     returnRequests,
+    getReturnDaysLeft,
+    startVendorChat,
+    startAdminComplaint,
   } = useMarketplace();
   const [page, setPage] = useState(1);
+  const [openingChatId, setOpeningChatId] = useState<string | null>(null);
 
-  // Action modal for Cancel or Return
+  // Action modal for Cancel, Return, or Admin Complaint
   const [actionModal, setActionModal] = useState<{
-    mode: "cancel" | "return";
+    mode: "cancel" | "return" | "complaint";
     orderId: string;
+    orderNumber: string;
     itemId: string;
     productTitle: string;
   } | null>(null);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (currentUser) {
-      void refreshData();
-    }
-  }, [currentUser, refreshData]);
 
   const myOrders = currentUser
     ? orders.filter(
@@ -73,6 +76,22 @@ export default function OrdersTrackingPage() {
     e.preventDefault();
     if (!actionModal || submitting) return;
     setSubmitting(true);
+
+    if (actionModal.mode === "complaint") {
+      const convId = await startAdminComplaint({
+        subject: `Order Issue — ${actionModal.orderNumber}`,
+        orderNumber: actionModal.orderNumber,
+        initialMessage: reason.trim(),
+      });
+      setSubmitting(false);
+      if (convId) {
+        setActionModal(null);
+        setReason("");
+        router.push(`/messages?c=${convId}`);
+      }
+      return;
+    }
+
     const ok =
       actionModal.mode === "cancel"
         ? await cancelOrderItem(actionModal.itemId, reason)
@@ -81,6 +100,32 @@ export default function OrdersTrackingPage() {
     if (ok) {
       setActionModal(null);
       setReason("");
+    }
+  };
+
+  const handleMessageVendor = async (opts: {
+    vendorId: string;
+    vendorName: string;
+    orderNumber: string;
+    productTitle: string;
+    emergencyCancel?: boolean;
+  }) => {
+    const key = `${opts.orderNumber}-${opts.vendorId}-${opts.emergencyCancel ? "em" : "chat"}`;
+    setOpeningChatId(key);
+    const convId = await startVendorChat({
+      vendorId: opts.vendorId,
+      vendorName: opts.vendorName,
+      orderNumber: opts.orderNumber,
+      subject: opts.emergencyCancel
+        ? `Emergency Cancellation Request — ${opts.orderNumber}`
+        : `Order Inquiry — ${opts.orderNumber}`,
+      initialMessage: opts.emergencyCancel
+        ? `Hi ${opts.vendorName}, I have an urgent request to cancel "${opts.productTitle}" from order ${opts.orderNumber} (which is already confirmed). Could you please help cancel this item?`
+        : undefined,
+    });
+    setOpeningChatId(null);
+    if (convId) {
+      router.push(`/messages?c=${convId}`);
     }
   };
 
@@ -187,7 +232,7 @@ export default function OrdersTrackingPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <span
                         className={cn(
                           "px-3 py-1 rounded-full text-[11px] font-extrabold uppercase",
@@ -202,6 +247,24 @@ export default function OrdersTrackingPage() {
                       <span className="text-sm font-extrabold tabular-nums">
                         {formatLKR(order.total)}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionModal({
+                            mode: "complaint",
+                            orderId: order.id,
+                            orderNumber: order.orderNumber,
+                            itemId: "",
+                            productTitle: `Order ${order.orderNumber}`,
+                          });
+                          setReason("");
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 hover:bg-rose-500/30 text-sky-100 text-[11px] font-bold cursor-pointer transition-colors"
+                        title="Report an issue to SHODEPSO Admin"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5 text-[#38BDF8]" />
+                        Complain to Admin
+                      </button>
                     </div>
                   </div>
 
@@ -210,13 +273,25 @@ export default function OrdersTrackingPage() {
                       const vendor = getVendorById(item.vendorId);
                       const prod = getProductById(item.productId);
                       const isCancelled = item.status === "cancelled";
-                      const canCancel =
-                        item.status === "pending" || item.status === "confirmed";
+                      // Strict rule: customer can cancel ONLY before seller confirms (pending)
+                      const canSelfCancel = item.status === "pending";
+                      const canRequestEmergencyCancel =
+                        (item.status === "confirmed" ||
+                          item.status === "packed") &&
+                        Boolean(vendor);
                       const hasReturn = returnRequests.some(
                         (r) =>
                           r.orderItemId === item.id && r.requestType === "return"
                       );
-                      const canReturn = item.status === "delivered" && !hasReturn;
+                      const returnDaysLeft = getReturnDaysLeft(item);
+                      const canReturn =
+                        item.status === "delivered" &&
+                        !hasReturn &&
+                        returnDaysLeft > 0;
+                      const returnExpired =
+                        item.status === "delivered" &&
+                        !hasReturn &&
+                        returnDaysLeft <= 0;
                       const currentStepIndex = STEPS.findIndex(
                         (s) => s.key === item.status
                       );
@@ -283,13 +358,14 @@ export default function OrdersTrackingPage() {
                                 </Link>
                               )}
 
-                              {canCancel && (
+                              {canSelfCancel && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setActionModal({
                                       mode: "cancel",
                                       orderId: order.id,
+                                      orderNumber: order.orderNumber,
                                       itemId: item.id,
                                       productTitle: item.productTitle,
                                     });
@@ -297,7 +373,52 @@ export default function OrdersTrackingPage() {
                                   }}
                                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
                                 >
-                                  <XCircle className="w-3 h-3" /> Cancel
+                                  <XCircle className="w-3 h-3" /> Cancel Order
+                                </button>
+                              )}
+
+                              {canRequestEmergencyCancel && vendor && (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    openingChatId ===
+                                    `${order.orderNumber}-${vendor.id}-em`
+                                  }
+                                  onClick={() =>
+                                    void handleMessageVendor({
+                                      vendorId: vendor.id,
+                                      vendorName: vendor.storeName,
+                                      orderNumber: order.orderNumber,
+                                      productTitle: item.productTitle,
+                                      emergencyCancel: true,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold cursor-pointer"
+                                  title="Seller already confirmed — message store to request emergency cancellation"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  Emergency Cancel? Message Store
+                                </button>
+                              )}
+
+                              {vendor && !canRequestEmergencyCancel && (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    openingChatId ===
+                                    `${order.orderNumber}-${vendor.id}-chat`
+                                  }
+                                  onClick={() =>
+                                    void handleMessageVendor({
+                                      vendorId: vendor.id,
+                                      vendorName: vendor.storeName,
+                                      orderNumber: order.orderNumber,
+                                      productTitle: item.productTitle,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#EFF8FD] hover:bg-[#dff2fc] text-[#0E89C2] text-[11px] font-bold cursor-pointer"
+                                >
+                                  <MessageSquare className="w-3 h-3" /> Chat Store
                                 </button>
                               )}
 
@@ -308,6 +429,7 @@ export default function OrdersTrackingPage() {
                                     setActionModal({
                                       mode: "return",
                                       orderId: order.id,
+                                      orderNumber: order.orderNumber,
                                       itemId: item.id,
                                       productTitle: item.productTitle,
                                     });
@@ -315,8 +437,15 @@ export default function OrdersTrackingPage() {
                                   }}
                                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#091322] text-[11px] font-bold cursor-pointer"
                                 >
-                                  <RotateCcw className="w-3 h-3" /> Return
+                                  <RotateCcw className="w-3 h-3" /> Return (
+                                  {returnDaysLeft}d left)
                                 </button>
+                              )}
+
+                              {returnExpired && (
+                                <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-[11px] font-bold">
+                                  Return Closed (7 Days Passed)
+                                </span>
                               )}
 
                               {hasReturn && (
@@ -395,7 +524,9 @@ export default function OrdersTrackingPage() {
               <h3 className="text-base font-extrabold text-[#091322]">
                 {actionModal.mode === "cancel"
                   ? "Cancel Order Item"
-                  : "Request Return & Refund"}
+                  : actionModal.mode === "complaint"
+                  ? "Submit Complaint to SHODEPSO Admin"
+                  : "Request Return & Refund (7-Day Window)"}
               </h3>
               <button
                 type="button"
@@ -406,11 +537,12 @@ export default function OrdersTrackingPage() {
               </button>
             </div>
             <p className="text-xs text-slate-500">
-              Item: <strong className="text-[#091322]">{actionModal.productTitle}</strong>
+              {actionModal.mode === "complaint" ? "Reference: " : "Item: "}
+              <strong className="text-[#091322]">{actionModal.productTitle}</strong>
             </p>
             <div>
               <label className="text-xs font-bold text-slate-600 block mb-1">
-                Reason
+                {actionModal.mode === "complaint" ? "Complaint Details" : "Reason"}
               </label>
               <textarea
                 required
@@ -420,6 +552,8 @@ export default function OrdersTrackingPage() {
                 placeholder={
                   actionModal.mode === "cancel"
                     ? "e.g., Ordered by mistake, changed variant..."
+                    : actionModal.mode === "complaint"
+                    ? "Describe the issue with this order or seller so SHODEPSO Admin can help..."
                     : "e.g., Damaged item, wrong model delivered..."
                 }
                 className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
@@ -433,6 +567,8 @@ export default function OrdersTrackingPage() {
                   "flex-1 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer disabled:opacity-60",
                   actionModal.mode === "cancel"
                     ? "bg-rose-600 hover:bg-rose-700"
+                    : actionModal.mode === "complaint"
+                    ? "bg-[#091322] hover:bg-[#10203a]"
                     : "shodepso-cyan-gradient"
                 )}
               >
@@ -440,6 +576,8 @@ export default function OrdersTrackingPage() {
                   ? "Submitting..."
                   : actionModal.mode === "cancel"
                   ? "Confirm Cancellation"
+                  : actionModal.mode === "complaint"
+                  ? "Send Complaint & Open Chat"
                   : "Submit Return Request"}
               </button>
               <button
