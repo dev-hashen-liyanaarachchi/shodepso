@@ -99,6 +99,7 @@ export default function SellerCenterPage() {
     updateOrderItemStatus,
     sellerCancelOrderItem,
     updateReturnStatus,
+    inspectReturnedStock,
     getVendorUnreadCount,
     requestPayout,
     updateVendorStoreProfile,
@@ -156,6 +157,17 @@ export default function SellerCenterPage() {
   const [sellerOfferProdId, setSellerOfferProdId] = useState("");
   const [sellerOfferMsg, setSellerOfferMsg] = useState("");
   const [sendingSellerOffer, setSendingSellerOffer] = useState(false);
+
+  // Seller Return Stock Inspection Modal (Good Stock vs Bad/Damaged Stock)
+  const [inspectModal, setInspectModal] = useState<{
+    returnId: string;
+    orderNumber: string;
+    productTitle: string;
+    quantity: number;
+    condition: "good" | "bad";
+  } | null>(null);
+  const [inspectNotes, setInspectNotes] = useState("");
+  const [inspectBusy, setInspectBusy] = useState(false);
 
   // Seller Emergency Order Cancel Modal State
   const [cancelModal, setCancelModal] = useState<{
@@ -1031,7 +1043,12 @@ export default function SellerCenterPage() {
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-bold tabular-nums">
+                              <span
+                                className={cn(
+                                  "font-bold tabular-nums",
+                                  p.stock === 0 && "text-rose-600"
+                                )}
+                              >
                                 {p.stock}
                               </span>
                               <button
@@ -1048,6 +1065,14 @@ export default function SellerCenterPage() {
                                 +5
                               </button>
                             </div>
+                            <p className="text-[10px] text-slate-400 mt-0.5">
+                              {p.soldCount} sold
+                              {(p.damagedStock || 0) > 0 && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-extrabold">
+                                  {p.damagedStock} bad stock
+                                </span>
+                              )}
+                            </p>
                           </td>
                           <td className="px-4 py-3.5">
                             <span
@@ -1392,6 +1417,93 @@ export default function SellerCenterPage() {
                           status={rr.status}
                           requestType={rr.requestType}
                         />
+
+                        {/* GOOD STOCK vs BAD/DAMAGED STOCK INSPECTION PANEL */}
+                        {rr.requestType === "return" &&
+                          (rr.status === "approved" ||
+                            rr.status === "refunded") && (
+                            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              {(rr.stockCondition || "pending") === "pending" ? (
+                                <>
+                                  <div>
+                                    <p className="text-xs font-extrabold text-[#091322]">
+                                      Returned Item Quality Check (Qty:{" "}
+                                      {rr.quantity || 1})
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                      Inspect returned package: mark{" "}
+                                      <strong>Good Stock</strong> to add back to
+                                      live inventory, or{" "}
+                                      <strong>Bad / Damaged</strong> to
+                                      quarantine (never restocked).
+                                    </p>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setInspectModal({
+                                          returnId: rr.id,
+                                          orderNumber: rr.orderNumber,
+                                          productTitle: rr.productTitle,
+                                          quantity: rr.quantity || 1,
+                                          condition: "good",
+                                        });
+                                        setInspectNotes("");
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      Good Stock → Restock (+{rr.quantity || 1})
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setInspectModal({
+                                          returnId: rr.id,
+                                          orderNumber: rr.orderNumber,
+                                          productTitle: rr.productTitle,
+                                          quantity: rr.quantity || 1,
+                                          condition: "bad",
+                                        });
+                                        setInspectNotes("");
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-extrabold cursor-pointer"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" />
+                                      Bad / Damaged Stock
+                                    </button>
+                                  </div>
+                                </>
+                              ) : rr.stockCondition === "good" ? (
+                                <div className="w-full rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <span className="font-extrabold text-emerald-800 inline-flex items-center gap-1.5">
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                    GOOD STOCK — +{rr.quantity || 1} unit(s)
+                                    restocked to live inventory!
+                                  </span>
+                                  {rr.inspectionNotes && (
+                                    <span className="text-[11px] text-emerald-700">
+                                      Note: {rr.inspectionNotes}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="w-full rounded-2xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <span className="font-extrabold text-rose-800 inline-flex items-center gap-1.5">
+                                    <XCircle className="w-4 h-4 text-rose-600" />
+                                    BAD / DAMAGED STOCK — Quarantined (NOT added
+                                    to live stock)
+                                  </span>
+                                  {rr.inspectionNotes && (
+                                    <span className="text-[11px] text-rose-700">
+                                      Note: {rr.inspectionNotes}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                       </div>
                     );
                   })}
@@ -1804,6 +1916,110 @@ export default function SellerCenterPage() {
             </button>
           </form>
         )}
+        {/* SELLER RETURN GOOD / BAD STOCK INSPECTION MODAL */}
+        {inspectModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+              onClick={() => !inspectBusy && setInspectModal(null)}
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (inspectBusy) return;
+                setInspectBusy(true);
+                const ok = await inspectReturnedStock(
+                  inspectModal.returnId,
+                  inspectModal.condition,
+                  inspectNotes
+                );
+                setInspectBusy(false);
+                if (ok) {
+                  setInspectModal(null);
+                  setInspectNotes("");
+                }
+              }}
+              className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-[#22A8E3]/30 p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-[#091322]">
+                  {inspectModal.condition === "good"
+                    ? "Confirm Good Stock Restock"
+                    : "Quarantine Bad / Damaged Stock"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => !inspectBusy && setInspectModal(null)}
+                  className="p-1.5 rounded-xl bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div
+                className={cn(
+                  "rounded-2xl p-3.5 text-xs space-y-1 border",
+                  inspectModal.condition === "good"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                    : "bg-rose-50 border-rose-200 text-rose-900"
+                )}
+              >
+                <p className="font-extrabold">
+                  {inspectModal.orderNumber} — {inspectModal.productTitle}
+                </p>
+                <p>
+                  {inspectModal.condition === "good"
+                    ? `This will immediately add +${inspectModal.quantity} unit(s) back to your LIVE storefront stock.`
+                    : `This will log ${inspectModal.quantity} unit(s) as Bad / Damaged Stock. It will NOT be added back to live sellable stock.`}
+                </p>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Inspection Notes (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={inspectNotes}
+                  onChange={(e) => setInspectNotes(e.target.value)}
+                  placeholder={
+                    inspectModal.condition === "good"
+                      ? "e.g., Sealed box intact, passed QC inspection..."
+                      : "e.g., Screen cracked / damaged packaging — cannot resell..."
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={inspectBusy}
+                  className={cn(
+                    "flex-1 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer disabled:opacity-60",
+                    inspectModal.condition === "good"
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-rose-600 hover:bg-rose-700"
+                  )}
+                >
+                  {inspectBusy
+                    ? "Updating DB Inventory..."
+                    : inspectModal.condition === "good"
+                    ? `Restock +${inspectModal.quantity} to Live Stock`
+                    : "Confirm Bad / Damaged Stock"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectModal(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-[#091322] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
         {/* SELLER SUBMIT OFFER TO BUYER REQUEST MODAL */}
         {activeOfferReq && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">

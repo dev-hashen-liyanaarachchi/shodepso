@@ -74,6 +74,7 @@ export interface Product {
   price: number;
   compareAtPrice?: number;
   stock: number;
+  damagedStock?: number;
   soldCount: number;
   rating: number;
   reviewCount: number;
@@ -175,6 +176,7 @@ export interface ProductReview {
 
 export type ReturnRequestType = "return" | "cancellation";
 export type ReturnRequestStatus = "pending" | "approved" | "refunded" | "rejected";
+export type ReturnStockCondition = "pending" | "good" | "bad";
 
 export interface ReturnRequest {
   id: string;
@@ -186,9 +188,14 @@ export interface ReturnRequest {
   productTitle: string;
   productImage: string;
   amount: number;
+  quantity?: number;
   requestType: ReturnRequestType;
   reason: string;
   status: ReturnRequestStatus;
+  stockCondition?: ReturnStockCondition;
+  restocked?: boolean;
+  inspectedAt?: string | null;
+  inspectionNotes?: string | null;
   actorRole?: string | null;
   actorName?: string | null;
   createdAt: string;

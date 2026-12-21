@@ -29,6 +29,7 @@ import {
   ProductStatus,
   ReturnRequest,
   ReturnRequestStatus,
+  ReturnStockCondition,
   SavedAddress,
   UserProfile,
   Vendor,
@@ -310,6 +311,11 @@ interface MarketplaceContextValue {
     returnId: string,
     status: ReturnRequestStatus
   ) => Promise<void>;
+  inspectReturnedStock: (
+    returnId: string,
+    condition: "good" | "bad",
+    notes?: string
+  ) => Promise<boolean>;
   updatePlatformSettings: (updates: Partial<PlatformSettings>) => Promise<void>;
 }
 
@@ -371,6 +377,7 @@ function mapProduct(row: any): Product {
       ? Number(row.compare_at_price)
       : undefined,
     stock: Number(row.stock ?? 0),
+    damagedStock: Number(row.damaged_stock ?? 0),
     soldCount: Number(row.sold_count ?? 0),
     rating: Number(row.rating ?? 5),
     reviewCount: Number(row.review_count ?? 0),
@@ -780,9 +787,17 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
             productTitle: String(rr.product_title),
             productImage: resolveMediaUrl(String(rr.product_image || "")),
             amount: Number(rr.amount ?? 0),
+            quantity: Number(rr.quantity ?? 1),
             requestType: rr.request_type as ReturnRequest["requestType"],
             reason: String(rr.reason),
             status: rr.status as ReturnRequestStatus,
+            stockCondition:
+              (rr.stock_condition as ReturnStockCondition) || "pending",
+            restocked: Boolean(rr.restocked),
+            inspectedAt: rr.inspected_at ? String(rr.inspected_at) : null,
+            inspectionNotes: rr.inspection_notes
+              ? String(rr.inspection_notes)
+              : "",
             actorRole: rr.actor_role ? String(rr.actor_role) : null,
             actorName: rr.actor_name ? String(rr.actor_name) : null,
             createdAt: String(rr.created_at || "").slice(0, 10),
@@ -1750,6 +1765,18 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
     if (itemRows.length === 0) return null;
 
+    // Live stock pre-check before submitting order (also enforced atomically by DB trigger)
+    for (const row of itemRows) {
+      const prod = products.find((p) => p.id === row.product_id);
+      if (prod && row.quantity > prod.stock) {
+        notify(
+          `Only ${prod.stock} unit(s) left in stock for "${prod.title}". Please adjust cart quantity.`,
+          "warning"
+        );
+        return null;
+      }
+    }
+
     const subtotal = itemRows.reduce(
       (s, i) => s + i.unit_price * i.quantity,
       0
@@ -1794,9 +1821,26 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       .insert(itemRows);
 
     if (itemsErr) {
-      notify(`Order items error: ${itemsErr.message}`, "warning");
+      // Clean up parent order header if stock trigger rejected the insert
+      await supabase.from("orders").delete().eq("id", orderId);
+      notify(`Order could not be placed: ${itemsErr.message}`, "warning");
       return null;
     }
+
+    // Immediately reflect deducted stock & incremented sold_count locally too
+    setProducts((prev) =>
+      prev.map((p) => {
+        const boughtQty = itemRows
+          .filter((r) => r.product_id === p.id)
+          .reduce((s, r) => s + r.quantity, 0);
+        if (boughtQty <= 0) return p;
+        return {
+          ...p,
+          stock: Math.max(0, p.stock - boughtQty),
+          soldCount: p.soldCount + boughtQty,
+        };
+      })
+    );
 
     await clearCart();
     await refreshData();
@@ -2028,6 +2072,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     );
 
     if (parentOrder && targetItem) {
+      if (targetItem.productId) {
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.id === targetItem.productId
+              ? {
+                  ...p,
+                  stock: p.stock + targetItem.quantity,
+                  soldCount: Math.max(0, p.soldCount - targetItem.quantity),
+                }
+              : p
+          )
+        );
+      }
       setReturnRequests((prev) => [
         {
           id: `cancel-${itemId}`,
@@ -2039,9 +2096,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           productTitle: targetItem.productTitle,
           productImage: targetItem.productImage,
           amount: targetItem.unitPrice * targetItem.quantity,
+          quantity: targetItem.quantity,
           requestType: "cancellation",
           reason: cleanReason,
           status: "approved",
+          stockCondition: "good",
+          restocked: true,
           actorRole: "customer",
           actorName: currentUser.name,
           createdAt: nowIso.slice(0, 10),
@@ -2130,6 +2190,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     );
 
     if (parentOrder && targetItem) {
+      if (targetItem.productId) {
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.id === targetItem.productId
+              ? {
+                  ...p,
+                  stock: p.stock + targetItem.quantity,
+                  soldCount: Math.max(0, p.soldCount - targetItem.quantity),
+                }
+              : p
+          )
+        );
+      }
       setReturnRequests((prev) => [
         {
           id: `cancel-${itemId}`,
@@ -2141,9 +2214,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           productTitle: targetItem.productTitle,
           productImage: targetItem.productImage,
           amount: targetItem.unitPrice * targetItem.quantity,
+          quantity: targetItem.quantity,
           requestType: "cancellation",
           reason: cleanReason,
           status: "approved",
+          stockCondition: "good",
+          restocked: true,
           actorRole,
           actorName,
           createdAt: nowIso.slice(0, 10),
@@ -2212,9 +2288,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         product_title: item.productTitle,
         product_image: item.productImage,
         amount: item.unitPrice * item.quantity,
+        quantity: item.quantity,
         request_type: "return",
         reason: reason.trim() || "Return requested by buyer",
         status: "pending",
+        stock_condition: "pending",
+        restocked: false,
       })
       .select("*")
       .single();
@@ -2473,6 +2552,86 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       });
     }
     notify(`Return request marked ${status.toUpperCase()}`, "success");
+  };
+
+  const inspectReturnedStock = async (
+    returnId: string,
+    condition: "good" | "bad",
+    notes = ""
+  ): Promise<boolean> => {
+    const { data, error } = await supabase.rpc("inspect_returned_stock", {
+      target_return_id: returnId,
+      condition,
+      notes: notes.trim(),
+    });
+
+    if (error) {
+      notify(error.message, "warning");
+      return false;
+    }
+
+    const res = (data || {}) as {
+      product_id?: string;
+      quantity?: number;
+      new_stock?: number;
+      new_damaged_stock?: number;
+    };
+
+    const nowIso = new Date().toISOString();
+    setReturnRequests((prev) =>
+      prev.map((r) =>
+        r.id === returnId
+          ? {
+              ...r,
+              stockCondition: condition,
+              restocked: condition === "good",
+              inspectedAt: nowIso,
+              inspectionNotes:
+                notes.trim() ||
+                (condition === "good"
+                  ? "Passed quality check — restocked to live inventory"
+                  : "Failed quality check — quarantined as bad/damaged stock"),
+            }
+          : r
+      )
+    );
+
+    if (res.product_id) {
+      setProducts((prev) =>
+        prev.map((p) => {
+          if (p.id !== res.product_id) return p;
+          const qty = Number(res.quantity ?? 1);
+          return {
+            ...p,
+            stock:
+              res.new_stock !== undefined
+                ? Number(res.new_stock)
+                : condition === "good"
+                ? p.stock + qty
+                : p.stock,
+            damagedStock:
+              res.new_damaged_stock !== undefined
+                ? Number(res.new_damaged_stock)
+                : condition === "bad"
+                ? (p.damagedStock || 0) + qty
+                : p.damagedStock || 0,
+            soldCount: Math.max(0, p.soldCount - qty),
+          };
+        })
+      );
+    }
+
+    if (currentUser?.role === "admin") {
+      void refreshAuditLogs();
+    }
+
+    notify(
+      condition === "good"
+        ? `Marked GOOD STOCK — +${res.quantity || 1} unit(s) added back to live storefront inventory!`
+        : `Marked BAD / DAMAGED STOCK — quarantined separately (NOT added to live stock).`,
+      condition === "good" ? "success" : "info"
+    );
+    return true;
   };
 
   // ================= LIVE VENDOR + R2 ACTIONS =================
@@ -3231,6 +3390,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         verifyOrderPayment,
         updatePayoutStatus,
         updateReturnStatus,
+        inspectReturnedStock,
         updatePlatformSettings,
       }}
     >

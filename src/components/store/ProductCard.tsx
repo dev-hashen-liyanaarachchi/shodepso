@@ -40,6 +40,9 @@ export function ProductCard({
   const isCompared = compareIds.includes(product.id);
   const hasSecondaryImg = product.images.length > 1;
   const specPills = Object.values(product.specs).slice(0, 2);
+  const totalUnits = product.stock + product.soldCount;
+  const liveClaimedPercent =
+    totalUnits > 0 ? Math.round((product.soldCount / totalUnits) * 100) : 0;
 
   return (
     <div className="group relative flex flex-col bg-white rounded-[26px] border border-slate-200/80 hover:border-[#22A8E3]/60 shadow-xs hover:shadow-2xl hover:shadow-[#22A8E3]/12 hover:-translate-y-1 transition-all duration-300 overflow-hidden">
@@ -175,21 +178,46 @@ export function ProductCard({
           </div>
         )}
 
-        {/* Flash Claim Bar */}
-        {showFlashProgress && product.flashClaimedPercent !== undefined && (
+        {/* Live Inventory & Sold Progress Bar */}
+        {showFlashProgress ? (
           <div className="mt-3">
             <div className="flex items-center justify-between text-[10px] font-bold mb-1">
               <span className="text-[#0E89C2]">
-                {product.flashClaimedPercent}% Claimed
+                {liveClaimedPercent}% Claimed ({product.soldCount} sold)
               </span>
-              <span className="text-slate-400">{product.stock} left</span>
+              <span
+                className={
+                  product.stock === 0
+                    ? "text-rose-600 font-extrabold"
+                    : product.stock <= 3
+                    ? "text-amber-600 font-extrabold"
+                    : "text-slate-400"
+                }
+              >
+                {product.stock > 0 ? `${product.stock} left` : "Out of Stock"}
+              </span>
             </div>
             <div className="h-1.5 w-full rounded-full bg-[#EFF8FD] overflow-hidden">
               <div
-                className="h-full shodepso-cyan-gradient rounded-full"
-                style={{ width: `${product.flashClaimedPercent}%` }}
+                className="h-full shodepso-cyan-gradient rounded-full transition-all duration-300"
+                style={{ width: `${Math.min(100, liveClaimedPercent)}%` }}
               />
             </div>
+          </div>
+        ) : (
+          <div className="mt-2.5 flex items-center justify-between text-[10px] font-bold">
+            <span
+              className={
+                product.stock === 0
+                  ? "text-rose-600 font-extrabold"
+                  : product.stock <= 3
+                  ? "text-amber-600 font-extrabold"
+                  : "text-emerald-700"
+              }
+            >
+              {product.stock > 0 ? `${product.stock} in stock` : "Out of Stock"}
+            </span>
+            <span className="text-slate-400">{product.soldCount} sold</span>
           </div>
         )}
 

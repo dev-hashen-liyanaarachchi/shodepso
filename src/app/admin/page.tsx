@@ -90,6 +90,7 @@ export default function AdminPanelPage() {
     sellerCancelOrderItem,
     updatePayoutStatus,
     updateReturnStatus,
+    inspectReturnedStock,
     adminUnreadCount,
     startAdminVendorChat,
     updatePlatformSettings,
@@ -1379,6 +1380,47 @@ export default function AdminPanelPage() {
                       status={rr.status}
                       requestType={rr.requestType}
                     />
+
+                    {rr.requestType === "return" &&
+                      (rr.status === "approved" || rr.status === "refunded") && (
+                        <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          {(rr.stockCondition || "pending") === "pending" ? (
+                            <>
+                              <span className="text-[11px] font-bold text-slate-500">
+                                Stock Inspection Pending (Qty {rr.quantity || 1}):
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void inspectReturnedStock(rr.id, "good")
+                                  }
+                                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer"
+                                >
+                                  Good Stock → Restock (+{rr.quantity || 1})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void inspectReturnedStock(rr.id, "bad")
+                                  }
+                                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Bad / Damaged Stock
+                                </button>
+                              </div>
+                            </>
+                          ) : rr.stockCondition === "good" ? (
+                            <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-extrabold">
+                              ✓ GOOD STOCK — +{rr.quantity || 1} Restocked Live
+                            </span>
+                          ) : (
+                            <span className="px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-extrabold">
+                              ✕ BAD / DAMAGED — Quarantined (Not Restocked)
+                            </span>
+                          )}
+                        </div>
+                      )}
                   </div>
                   );
                 })}
