@@ -11,6 +11,10 @@ import React, {
 import { useRouter } from "next/navigation";
 import {
   AuditLogEntry,
+  BuyerOfferStatus,
+  BuyerRequest,
+  BuyerRequestOffer,
+  BuyerRequestStatus,
   CartItem,
   Category,
   Order,
@@ -145,6 +149,27 @@ interface MarketplaceContextValue {
   returnRequests: ReturnRequest[];
   auditLogs: AuditLogEntry[];
   refreshAuditLogs: () => Promise<void>;
+  buyerRequests: BuyerRequest[];
+  refreshBuyerRequests: () => Promise<void>;
+  createBuyerRequest: (input: {
+    title: string;
+    description: string;
+    categorySlug: string;
+    budgetMax: number;
+    district: string;
+    referenceImageFile?: File | null;
+  }) => Promise<boolean>;
+  submitBuyerOffer: (input: {
+    requestId: string;
+    vendorId: string;
+    offerPrice: number;
+    deliveryEta: string;
+    productId?: string | null;
+    message: string;
+  }) => Promise<boolean>;
+  acceptBuyerOffer: (requestId: string, offerId: string) => Promise<boolean>;
+  closeBuyerRequest: (requestId: string) => Promise<void>;
+  deleteBuyerRequest: (requestId: string) => Promise<void>;
   cart: CartItem[];
   wishlist: string[];
   followedVendorIds: string[];
@@ -433,6 +458,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [buyerRequests, setBuyerRequests] = useState<BuyerRequest[]>([]);
 
   // 100% Live Supabase user-owned state (ZERO localStorage!)
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -881,6 +907,232 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setAuditLogs([]);
     }
   }, [currentUser?.role, refreshAuditLogs]);
+
+  // ================= REVERSE MARKETPLACE: LIVE BUYER REQUESTS =================
+  const refreshBuyerRequests = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("buyer_requests")
+      .select("*, buyer_request_offers(*)")
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (!error && data) {
+      setBuyerRequests(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        data.map((row: any): BuyerRequest => {
+          const rawOffers = Array.isArray(row.buyer_request_offers)
+            ? row.buyer_request_offers
+            : [];
+          const mappedOffers: BuyerRequestOffer[] = rawOffers
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            .map((of: any) => ({
+              id: String(of.id),
+              requestId: String(of.request_id),
+              vendorId: String(of.vendor_id),
+              vendorName: String(of.vendor_name || "Seller"),
+              vendorSlug: String(of.vendor_slug || ""),
+              vendorVerified: Boolean(of.vendor_verified),
+              offerPrice: Number(of.offer_price ?? 0),
+              deliveryEta: String(of.delivery_eta || "1–3 Days"),
+              productId: of.product_id ? String(of.product_id) : null,
+              message: String(of.message || ""),
+              status: (of.status as BuyerOfferStatus) || "pending",
+              createdAt: String(of.created_at || "").slice(0, 10),
+            }))
+            .sort(
+              (a: BuyerRequestOffer, b: BuyerRequestOffer) =>
+                a.offerPrice - b.offerPrice
+            );
+
+          return {
+            id: String(row.id),
+            customerId: String(row.customer_id),
+            customerName: String(row.customer_name || "Buyer"),
+            title: String(row.title || ""),
+            description: String(row.description || ""),
+            categorySlug: String(row.category_slug || "electronics"),
+            budgetMax: Number(row.budget_max ?? 0),
+            district: String(row.district || "Colombo"),
+            referenceImageR2Key: row.reference_image_r2_key || null,
+            referenceImageUrl: row.reference_image_r2_key
+              ? resolveMediaUrl(String(row.reference_image_r2_key))
+              : null,
+            status: (row.status as BuyerRequestStatus) || "open",
+            acceptedOfferId: row.accepted_offer_id
+              ? String(row.accepted_offer_id)
+              : null,
+            offersCount: Number(row.offers_count ?? mappedOffers.length),
+            offers: mappedOffers,
+            createdAt: String(row.created_at || "").slice(0, 10),
+          };
+        })
+      );
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    void refreshBuyerRequests();
+  }, [refreshBuyerRequests]);
+
+  const createBuyerRequest = async (input: {
+    title: string;
+    description: string;
+    categorySlug: string;
+    budgetMax: number;
+    district: string;
+    referenceImageFile?: File | null;
+  }): Promise<boolean> => {
+    if (!requireSignedIn("post a buyer request")) return false;
+    if (!currentUser) return false;
+
+    const reqId = crypto.randomUUID();
+    let imageKey: string | null = null;
+    if (input.referenceImageFile) {
+      try {
+        const uploaded = await uploadFileToR2(
+          input.referenceImageFile,
+          "requests",
+          reqId
+        );
+        imageKey = uploaded.key;
+      } catch (err) {
+        notify(
+          err instanceof Error ? err.message : "Reference image upload failed",
+          "warning"
+        );
+        return false;
+      }
+    }
+
+    const { error } = await supabase.from("buyer_requests").insert({
+      id: reqId,
+      customer_id: currentUser.id,
+      customer_name: currentUser.name,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      category_slug: input.categorySlug,
+      budget_max: input.budgetMax,
+      district: input.district,
+      reference_image_r2_key: imageKey,
+      status: "open",
+    });
+
+    if (error) {
+      notify(`Could not post request: ${error.message}`, "warning");
+      return false;
+    }
+
+    await refreshBuyerRequests();
+    notify(
+      "Buyer Request published live! Verified sellers can now send you offers.",
+      "success"
+    );
+    return true;
+  };
+
+  const submitBuyerOffer = async (input: {
+    requestId: string;
+    vendorId: string;
+    offerPrice: number;
+    deliveryEta: string;
+    productId?: string | null;
+    message: string;
+  }): Promise<boolean> => {
+    if (!currentUser) return false;
+    const vendor = vendors.find((v) => v.id === input.vendorId);
+    if (!vendor) return false;
+
+    const { error } = await supabase.from("buyer_request_offers").upsert(
+      {
+        request_id: input.requestId,
+        vendor_id: vendor.id,
+        vendor_name: vendor.storeName,
+        vendor_slug: vendor.slug,
+        vendor_verified: vendor.verified,
+        offer_price: input.offerPrice,
+        delivery_eta: input.deliveryEta.trim() || "1–3 Days",
+        product_id: input.productId || null,
+        message: input.message.trim(),
+        status: "pending",
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "request_id,vendor_id" }
+    );
+
+    if (error) {
+      notify(`Could not submit offer: ${error.message}`, "warning");
+      return false;
+    }
+
+    await refreshBuyerRequests();
+    notify(`Offer submitted to buyer from ${vendor.storeName}!`, "success");
+    return true;
+  };
+
+  const acceptBuyerOffer = async (
+    requestId: string,
+    offerId: string
+  ): Promise<boolean> => {
+    if (!currentUser) return false;
+    const { error } = await supabase.rpc("accept_buyer_request_offer", {
+      target_offer_id: offerId,
+    });
+
+    if (error) {
+      notify(error.message, "warning");
+      return false;
+    }
+
+    setBuyerRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              status: "fulfilled",
+              acceptedOfferId: offerId,
+              offers: r.offers.map((o) => ({
+                ...o,
+                status: o.id === offerId ? "accepted" : "declined",
+              })),
+            }
+          : r
+      )
+    );
+    notify("Offer accepted! You can now chat with the store to finalize.", "success");
+    return true;
+  };
+
+  const closeBuyerRequest = async (requestId: string) => {
+    const { error } = await supabase
+      .from("buyer_requests")
+      .update({ status: "closed", updated_at: new Date().toISOString() })
+      .eq("id", requestId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    setBuyerRequests((prev) =>
+      prev.map((r) => (r.id === requestId ? { ...r, status: "closed" } : r))
+    );
+    notify("Buyer request closed.", "info");
+  };
+
+  const deleteBuyerRequest = async (requestId: string) => {
+    const target = buyerRequests.find((r) => r.id === requestId);
+    const { error } = await supabase
+      .from("buyer_requests")
+      .delete()
+      .eq("id", requestId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    if (target?.referenceImageR2Key) {
+      await deleteFilesFromR2({ keys: [target.referenceImageR2Key] });
+    }
+    setBuyerRequests((prev) => prev.filter((r) => r.id !== requestId));
+    notify("Buyer request removed.", "info");
+  };
 
   // Sync live unread chat message counts & real-time incoming alerts
   const refreshUnreadChats = useCallback(
@@ -2917,6 +3169,13 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         returnRequests,
         auditLogs,
         refreshAuditLogs,
+        buyerRequests,
+        refreshBuyerRequests,
+        createBuyerRequest,
+        submitBuyerOffer,
+        acceptBuyerOffer,
+        closeBuyerRequest,
+        deleteBuyerRequest,
         cart,
         wishlist,
         followedVendorIds,

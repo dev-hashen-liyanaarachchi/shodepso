@@ -14,7 +14,12 @@ interface R2BucketLike {
   ) => Promise<unknown>;
 }
 
-const ALLOWED_FOLDERS = new Set(["products", "vendors", "bank-slips"]);
+const ALLOWED_FOLDERS = new Set([
+  "products",
+  "vendors",
+  "bank-slips",
+  "requests",
+]);
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10MB
 
 export async function POST(req: NextRequest) {

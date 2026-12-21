@@ -17,6 +17,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  Megaphone,
   MessageSquare,
   Package,
   Pencil,
@@ -60,6 +61,7 @@ type SellerTab =
   | "products"
   | "orders"
   | "returns"
+  | "requests"
   | "messages"
   | "payouts"
   | "settings";
@@ -87,6 +89,8 @@ export default function SellerCenterPage() {
     orders,
     payouts,
     returnRequests,
+    buyerRequests,
+    submitBuyerOffer,
     categories,
     addVendorProduct,
     updateVendorProduct,
@@ -144,6 +148,14 @@ export default function SellerCenterPage() {
   // Delete Confirmation Modal State
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+
+  // Seller Offer on Buyer Request Modal State
+  const [sellerOfferReqId, setSellerOfferReqId] = useState<string | null>(null);
+  const [sellerOfferPrice, setSellerOfferPrice] = useState("");
+  const [sellerOfferEta, setSellerOfferEta] = useState("1–2 Days Express");
+  const [sellerOfferProdId, setSellerOfferProdId] = useState("");
+  const [sellerOfferMsg, setSellerOfferMsg] = useState("");
+  const [sendingSellerOffer, setSendingSellerOffer] = useState(false);
 
   // Seller Emergency Order Cancel Modal State
   const [cancelModal, setCancelModal] = useState<{
@@ -268,6 +280,19 @@ export default function SellerCenterPage() {
   const pendingReturnsCount = vendorReturns.filter(
     (r) => r.requestType === "return" && r.status === "pending"
   ).length;
+
+  const openBuyerRequests = useMemo(
+    () =>
+      buyerRequests.filter(
+        (r) => r.status === "open" && r.customerId !== currentUser?.id
+      ),
+    [buyerRequests, currentUser?.id]
+  );
+
+  const activeOfferReq = useMemo(
+    () => buyerRequests.find((r) => r.id === sellerOfferReqId) || null,
+    [buyerRequests, sellerOfferReqId]
+  );
 
   const vendorPayouts = useMemo(
     () => payouts.filter((p) => p.vendorId === vendor?.id),
@@ -661,6 +686,12 @@ export default function SellerCenterPage() {
       label: "Returns & Refunds",
       icon: RotateCcw,
       badge: pendingReturnsCount,
+    },
+    {
+      id: "requests",
+      label: "Buyer Requests",
+      icon: Megaphone,
+      badge: openBuyerRequests.length,
     },
     {
       id: "messages",
@@ -1378,6 +1409,132 @@ export default function SellerCenterPage() {
           </div>
         )}
 
+        {/* BUYER REQUESTS LEAD BOARD (REVERSE MARKETPLACE) */}
+        {activeTab === "requests" && (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
+                  <Megaphone className="w-5 h-5 text-[#22A8E3]" />
+                  Live Buyer Requests ({openBuyerRequests.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Customers looking to buy right now — send your best offer to
+                  win direct sales!
+                </p>
+              </div>
+              <Link
+                href="/requests"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EFF8FD] hover:bg-[#dff2fc] text-[#0E89C2] text-xs font-extrabold w-fit"
+              >
+                Open Public Board <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            {openBuyerRequests.length === 0 ? (
+              <div className="rounded-3xl bg-white border border-slate-200 p-12 text-center space-y-2">
+                <Megaphone className="w-8 h-8 text-[#22A8E3]/50 mx-auto" />
+                <p className="text-sm font-bold text-[#091322]">
+                  No open buyer requests right now
+                </p>
+                <p className="text-xs text-slate-500">
+                  When buyers post requests on the SHODEPSO Reverse Marketplace,
+                  they appear here automatically.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {openBuyerRequests.map((req) => {
+                  const myOffer = req.offers.find(
+                    (o) => o.vendorId === vendor.id
+                  );
+                  return (
+                    <div
+                      key={req.id}
+                      className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between gap-4"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0">
+                            {req.referenceImageUrl && (
+                              <img
+                                src={req.referenceImageUrl}
+                                alt={req.title}
+                                className="w-14 h-14 rounded-xl object-cover bg-[#F4FAFE] border border-slate-100 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-extrabold uppercase text-[#0E89C2]">
+                                {req.district} • {req.createdAt}
+                              </span>
+                              <h3 className="text-sm font-extrabold text-[#091322] line-clamp-2 mt-0.5">
+                                {req.title}
+                              </h3>
+                              <p className="text-[11px] text-slate-500">
+                                Buyer: <strong>{req.customerName}</strong> •{" "}
+                                {req.offers.length} offer(s)
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <p className="text-[10px] font-bold text-slate-400 uppercase">
+                              Max Budget
+                            </p>
+                            <p className="text-sm font-extrabold text-[#091322] tabular-nums">
+                              {formatLKR(req.budgetMax)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-slate-600 bg-[#F7FBFE] rounded-xl p-3 border border-slate-100 leading-relaxed">
+                          {req.description}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                        {myOffer ? (
+                          <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                            Your Offer: {formatLKR(myOffer.offerPrice)} (
+                            {myOffer.status})
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 font-semibold">
+                            No offer sent yet
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSellerOfferReqId(req.id);
+                            setSellerOfferPrice(
+                              myOffer
+                                ? String(myOffer.offerPrice)
+                                : String(Math.round(req.budgetMax * 0.95))
+                            );
+                            setSellerOfferEta(
+                              myOffer?.deliveryEta || "1–2 Days Express"
+                            );
+                            setSellerOfferProdId(myOffer?.productId || "");
+                            setSellerOfferMsg(
+                              myOffer?.message ||
+                                `Hi ${req.customerName}, we have this ready in stock at ${vendor.storeName}!`
+                            );
+                          }}
+                          className="px-4 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
+                        >
+                          {myOffer ? "Update Offer" : "Send Offer"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* CUSTOMER MESSAGES (LIVE REALTIME INBOX) */}
         {activeTab === "messages" && (
           <div className="space-y-4">
@@ -1647,6 +1804,127 @@ export default function SellerCenterPage() {
             </button>
           </form>
         )}
+        {/* SELLER SUBMIT OFFER TO BUYER REQUEST MODAL */}
+        {activeOfferReq && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+              onClick={() => !sendingSellerOffer && setSellerOfferReqId(null)}
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (sendingSellerOffer) return;
+                setSendingSellerOffer(true);
+                const ok = await submitBuyerOffer({
+                  requestId: activeOfferReq.id,
+                  vendorId: vendor.id,
+                  offerPrice: Math.max(1, Number(sellerOfferPrice) || 1000),
+                  deliveryEta: sellerOfferEta,
+                  productId: sellerOfferProdId || null,
+                  message: sellerOfferMsg,
+                });
+                setSendingSellerOffer(false);
+                if (ok) setSellerOfferReqId(null);
+              }}
+              className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-[#22A8E3]/30 p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-[#091322]">
+                  Send Offer — {vendor.storeName}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => !sendingSellerOffer && setSellerOfferReqId(null)}
+                  className="p-1.5 rounded-xl bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="rounded-2xl bg-[#F7FBFE] border border-slate-200 p-3 text-xs">
+                <p className="font-extrabold text-[#091322]">
+                  {activeOfferReq.title}
+                </p>
+                <p className="text-slate-500 mt-0.5">
+                  Buyer Budget:{" "}
+                  <strong>{formatLKR(activeOfferReq.budgetMax)}</strong> •{" "}
+                  {activeOfferReq.district}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Offer Price (LKR) *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    value={sellerOfferPrice}
+                    onChange={(e) => setSellerOfferPrice(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2 text-xs font-extrabold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Delivery ETA *
+                  </label>
+                  <input
+                    required
+                    value={sellerOfferEta}
+                    onChange={(e) => setSellerOfferEta(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+              {vendorProducts.length > 0 && (
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Attach Catalog Product (Optional)
+                  </label>
+                  <select
+                    value={sellerOfferProdId}
+                    onChange={(e) => {
+                      setSellerOfferProdId(e.target.value);
+                      const p = vendorProducts.find(
+                        (x) => x.id === e.target.value
+                      );
+                      if (p) setSellerOfferPrice(String(p.price));
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="">-- Custom Offer --</option>
+                    {vendorProducts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title} ({formatLKR(p.price)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Message to Buyer *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={sellerOfferMsg}
+                  onChange={(e) => setSellerOfferMsg(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={sendingSellerOffer}
+                className="w-full py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+              >
+                {sendingSellerOffer ? "Sending Offer..." : "Send Competing Offer"}
+              </button>
+            </form>
+          </div>
+        )}
+
         {/* SELLER EMERGENCY ORDER CANCEL MODAL */}
         {cancelModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">

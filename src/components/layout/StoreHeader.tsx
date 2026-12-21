@@ -2,7 +2,7 @@
 
 import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronDown,
   Compass,
@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   LogIn,
   LogOut,
+  Megaphone,
   Menu,
   MessageSquare,
   Package,
@@ -21,7 +22,6 @@ import {
   Store,
   X,
   XCircle,
-  Zap,
 } from "lucide-react";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { useMarketplace } from "@/context/MarketplaceContext";
@@ -30,26 +30,18 @@ import { cn, formatLKR } from "@/lib/utils";
 const NAV_LINKS = [
   { href: "/", label: "Discover" },
   { href: "/shop", label: "Marketplace" },
-  { href: "/shop?flash=true", label: "Drops", icon: Zap },
+  { href: "/requests", label: "Requests", icon: Megaphone },
   { href: "/stores", label: "Stores" },
   { href: "/orders", label: "Track" },
 ];
 
 function DesktopNavPills() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const isFlashRoute =
-    pathname === "/shop" && searchParams.get("flash") === "true";
 
   return (
     <nav className="hidden xl:flex items-center gap-1 bg-[#F2F9FD] p-1 rounded-xl border border-[#22A8E3]/10">
       {NAV_LINKS.map((link) => {
-        const isActive =
-          link.href === "/shop?flash=true"
-            ? isFlashRoute
-            : link.href === "/shop"
-            ? pathname === "/shop" && !isFlashRoute
-            : pathname === link.href;
+        const isActive = pathname === link.href;
         const Icon = link.icon;
         return (
           <Link
@@ -63,7 +55,12 @@ function DesktopNavPills() {
             )}
           >
             {Icon && (
-              <Icon className="w-3 h-3 text-[#22A8E3] fill-current" />
+              <Icon
+                className={cn(
+                  "w-3 h-3",
+                  isActive ? "text-[#38BDF8]" : "text-[#22A8E3]"
+                )}
+              />
             )}
             {link.label}
           </Link>

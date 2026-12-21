@@ -245,6 +245,42 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+export type BuyerRequestStatus = "open" | "fulfilled" | "closed";
+export type BuyerOfferStatus = "pending" | "accepted" | "declined";
+
+export interface BuyerRequestOffer {
+  id: string;
+  requestId: string;
+  vendorId: string;
+  vendorName: string;
+  vendorSlug: string;
+  vendorVerified: boolean;
+  offerPrice: number;
+  deliveryEta: string;
+  productId?: string | null;
+  message: string;
+  status: BuyerOfferStatus;
+  createdAt: string;
+}
+
+export interface BuyerRequest {
+  id: string;
+  customerId: string;
+  customerName: string;
+  title: string;
+  description: string;
+  categorySlug: string;
+  budgetMax: number;
+  district: string;
+  referenceImageR2Key?: string | null;
+  referenceImageUrl?: string | null;
+  status: BuyerRequestStatus;
+  acceptedOfferId?: string | null;
+  offersCount: number;
+  offers: BuyerRequestOffer[];
+  createdAt: string;
+}
+
 export interface PlatformSettings {
   announcementText: string;
   freeShippingThreshold: number;

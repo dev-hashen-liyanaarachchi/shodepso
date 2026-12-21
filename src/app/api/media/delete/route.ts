@@ -12,7 +12,7 @@ interface R2BucketLike {
   delete: (keys: string | string[]) => Promise<void>;
 }
 
-const ALLOWED_PREFIXES = ["products/", "vendors/", "bank-slips/"];
+const ALLOWED_PREFIXES = ["products/", "vendors/", "bank-slips/", "requests/"];
 
 function isSafeKey(key: string): boolean {
   if (!key || key.includes("..")) return false;

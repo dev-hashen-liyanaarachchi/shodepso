@@ -34,7 +34,7 @@ export function resolveMediaUrl(keyOrUrl?: string | null): string {
 
 export async function uploadFileToR2(
   file: File,
-  folder: "products" | "vendors" | "bank-slips",
+  folder: "products" | "vendors" | "bank-slips" | "requests",
   entityId: string
 ): Promise<{ key: string; url: string }> {
   const formData = new FormData();
