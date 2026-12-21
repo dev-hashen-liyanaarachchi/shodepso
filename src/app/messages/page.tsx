@@ -12,6 +12,7 @@ function MessagesInner() {
   const { currentUser, authLoading } = useMarketplace();
   const searchParams = useSearchParams();
   const initialConversationId = searchParams.get("c");
+  const initialProductId = searchParams.get("product");
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -57,6 +58,7 @@ function MessagesInner() {
         <LiveChatPanel
           mode="customer"
           initialConversationId={initialConversationId}
+          initialProductId={initialProductId}
         />
       )}
     </div>

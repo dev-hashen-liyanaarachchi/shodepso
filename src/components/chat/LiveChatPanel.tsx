@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -8,7 +9,9 @@ import {
   CheckCheck,
   CheckCircle2,
   Clock,
+  ExternalLink,
   MessageSquare,
+  Package,
   Plus,
   RefreshCw,
   Send,
@@ -25,12 +28,60 @@ import {
   ConversationStatus,
   ConversationType,
 } from "@/types/marketplace";
-import { cn } from "@/lib/utils";
+import { cn, formatLKR } from "@/lib/utils";
 
 interface LiveChatPanelProps {
   mode: "customer" | "vendor" | "admin";
   vendorId?: string;
   initialConversationId?: string | null;
+  initialProductId?: string | null;
+}
+
+interface ProductCardPayload {
+  id: string;
+  title: string;
+  price: number;
+  image: string;
+  slug: string;
+  sku?: string;
+}
+
+const PRODUCT_CARD_REGEX = /^\[\[PRODUCT_CARD:(\{[\s\S]*?\})\]\]\n?([\s\S]*)$/;
+
+function encodeProductCardMessage(
+  card: ProductCardPayload,
+  text?: string
+): string {
+  const header = `[[PRODUCT_CARD:${JSON.stringify(card)}]]`;
+  return text?.trim() ? `${header}\n${text.trim()}` : header;
+}
+
+function parseMessageBody(raw: string): {
+  card: ProductCardPayload | null;
+  text: string;
+} {
+  const match = raw.match(PRODUCT_CARD_REGEX);
+  if (!match) return { card: null, text: raw };
+  try {
+    const parsed = JSON.parse(match[1]) as ProductCardPayload;
+    if (parsed && parsed.title && parsed.slug) {
+      return { card: parsed, text: (match[2] || "").trim() };
+    }
+  } catch {
+    // fallback to plain text
+  }
+  return { card: null, text: raw };
+}
+
+function formatLastMessagePreview(raw: string): string {
+  if (!raw) return "Start chatting...";
+  if (raw.startsWith("[[PRODUCT_CARD:")) {
+    const { card, text } = parseMessageBody(raw);
+    if (text) return text;
+    if (card?.title) return `Product: ${card.title}`;
+    return "Shared a product";
+  }
+  return raw;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -93,11 +144,13 @@ export function LiveChatPanel({
   mode,
   vendorId,
   initialConversationId,
+  initialProductId,
 }: LiveChatPanelProps) {
   const supabase = useMemo(() => createClient(), []);
   const {
     currentUser,
     vendors,
+    products,
     notify,
     startAdminComplaint,
     startAdminVendorChat,
@@ -108,6 +161,24 @@ export function LiveChatPanel({
 
   const myRole: ChatMessage["senderRole"] =
     mode === "admin" ? "admin" : mode === "vendor" ? "vendor" : "customer";
+
+  const [attachedProductId, setAttachedProductId] = useState<string | null>(
+    initialProductId || null
+  );
+
+  useEffect(() => {
+    if (initialProductId) {
+      setAttachedProductId(initialProductId);
+    }
+  }, [initialProductId]);
+
+  const attachedProduct = useMemo(
+    () =>
+      attachedProductId
+        ? products.find((p) => p.id === attachedProductId) || null
+        : null,
+    [attachedProductId, products]
+  );
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -354,11 +425,10 @@ export function LiveChatPanel({
     [conversations, selectedId]
   );
 
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentUser || !activeConversation || !draft.trim() || sending) return;
+  const sendPayload = async (bodyText: string) => {
+    if (!currentUser || !activeConversation || !bodyText.trim() || sending)
+      return;
 
-    const bodyText = draft.trim();
     const senderRole: ChatMessage["senderRole"] =
       mode === "admin" ? "admin" : mode === "vendor" ? "vendor" : "customer";
     const senderName =
@@ -384,7 +454,6 @@ export function LiveChatPanel({
 
     // Instant UI append + smooth inner-feed scroll only (ZERO outer page jump!)
     setMessages((prev) => [...prev, optimisticMsg]);
-    setDraft("");
     setSending(true);
     scrollFeedToBottom(false);
 
@@ -404,9 +473,8 @@ export function LiveChatPanel({
 
     if (error || !inserted) {
       setMessages((prev) => prev.filter((m) => m.id !== optId));
-      setDraft(bodyText);
       notify(error?.message || "Failed to send message", "warning");
-      return;
+      return false;
     }
 
     const mapped = mapMessage(inserted);
@@ -434,6 +502,59 @@ export function LiveChatPanel({
         )
     );
     scrollFeedToBottom(false);
+    return true;
+  };
+
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || !activeConversation || !draft.trim() || sending) return;
+
+    const plainDraft = draft.trim();
+    const shouldAttachCard =
+      mode === "customer" &&
+      attachedProduct &&
+      activeConversation.vendorId === attachedProduct.vendorId;
+
+    const finalBody = shouldAttachCard
+      ? encodeProductCardMessage(
+          {
+            id: attachedProduct.id,
+            title: attachedProduct.title,
+            price: attachedProduct.price,
+            image: attachedProduct.images[0] || "",
+            slug: attachedProduct.slug,
+            sku: attachedProduct.sku,
+          },
+          plainDraft
+        )
+      : plainDraft;
+
+    setDraft("");
+    if (shouldAttachCard) {
+      setAttachedProductId(null);
+    }
+
+    const ok = await sendPayload(finalBody);
+    if (ok === false) {
+      setDraft(plainDraft);
+    }
+  };
+
+  const handleSendProductCardOnly = async () => {
+    if (!attachedProduct || !activeConversation || sending) return;
+    const cardBody = encodeProductCardMessage(
+      {
+        id: attachedProduct.id,
+        title: attachedProduct.title,
+        price: attachedProduct.price,
+        image: attachedProduct.images[0] || "",
+        slug: attachedProduct.slug,
+        sku: attachedProduct.sku,
+      },
+      `Hi, I would like to ask about "${attachedProduct.title}".`
+    );
+    setAttachedProductId(null);
+    await sendPayload(cardBody);
   };
 
   const handleUpdateStatus = async (status: ConversationStatus) => {
@@ -755,7 +876,7 @@ export function LiveChatPanel({
                           : "text-slate-500"
                       )}
                     >
-                      {conv.lastMessage || "Start chatting..."}
+                      {formatLastMessagePreview(conv.lastMessage)}
                     </p>
                     <span className="text-[10px] text-slate-400 shrink-0">
                       {formatTime(conv.lastMessageAt)}
@@ -916,62 +1037,142 @@ export function LiveChatPanel({
                         </span>
                       </div>
 
-                      <div
-                        className={cn(
-                          "px-4 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] shadow-xs max-w-full",
-                          isMine
-                            ? "shodepso-cyan-gradient text-white rounded-br-sm"
-                            : msg.senderRole === "admin"
-                            ? "bg-[#091322] text-white rounded-bl-sm"
-                            : "bg-white border border-slate-200/80 text-[#091322] rounded-bl-sm"
-                        )}
-                      >
-                        <p>{msg.body}</p>
-                        <div
-                          className={cn(
-                            "flex items-center justify-end gap-1 mt-1 text-[10px]",
-                            isMine
-                              ? "text-white/80"
-                              : msg.senderRole === "admin"
-                              ? "text-sky-200/70"
-                              : "text-slate-400"
-                          )}
-                        >
-                          <span>{formatClock(msg.createdAt)}</span>
-                          {isMine && (
-                            <span
-                              title={
-                                isOptimistic
-                                  ? "Sending..."
-                                  : isSeen
-                                  ? `Seen at ${formatTime(msg.readAt)}`
-                                  : "Delivered"
-                              }
-                              className="inline-flex items-center gap-0.5 ml-0.5"
-                            >
-                              {isOptimistic ? (
-                                <Clock className="w-3 h-3 opacity-70" />
-                              ) : isSeen ? (
-                                <>
-                                  <CheckCheck className="w-3.5 h-3.5 text-[#091322] bg-white/95 rounded-full p-0.5" />
-                                  <span className="text-[9px] font-extrabold text-white">
-                                    Seen
-                                  </span>
-                                </>
-                              ) : isDelivered ? (
-                                <CheckCheck className="w-3.5 h-3.5 text-white/75" />
-                              ) : (
-                                <Check className="w-3 h-3 text-white/70" />
+                      {(() => {
+                        const { card, text } = parseMessageBody(msg.body);
+                        return (
+                          <div
+                            className={cn(
+                              "px-4 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] shadow-xs max-w-full space-y-2",
+                              isMine
+                                ? "shodepso-cyan-gradient text-white rounded-br-sm"
+                                : msg.senderRole === "admin"
+                                ? "bg-[#091322] text-white rounded-bl-sm"
+                                : "bg-white border border-slate-200/80 text-[#091322] rounded-bl-sm"
+                            )}
+                          >
+                            {card && (
+                              <Link
+                                href={`/product/${card.slug}`}
+                                className={cn(
+                                  "flex items-center gap-3 p-2.5 rounded-xl border transition-all",
+                                  isMine || msg.senderRole === "admin"
+                                    ? "bg-white/95 border-white/40 text-[#091322] hover:bg-white"
+                                    : "bg-[#F7FBFE] border-[#22A8E3]/25 text-[#091322] hover:border-[#22A8E3]"
+                                )}
+                              >
+                                <img
+                                  src={card.image || "/shodepso-logo.png"}
+                                  alt={card.title}
+                                  className="w-12 h-12 rounded-lg object-cover bg-white shrink-0 border border-slate-100"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[11px] font-extrabold text-[#091322] line-clamp-2 leading-snug">
+                                    {card.title}
+                                  </p>
+                                  <div className="flex items-center justify-between gap-2 mt-1">
+                                    <span className="text-xs font-extrabold text-[#0E89C2] tabular-nums">
+                                      {formatLKR(card.price)}
+                                    </span>
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-slate-500">
+                                      View <ExternalLink className="w-2.5 h-2.5" />
+                                    </span>
+                                  </div>
+                                </div>
+                              </Link>
+                            )}
+                            {text && <p>{text}</p>}
+                            <div
+                              className={cn(
+                                "flex items-center justify-end gap-1 mt-1 text-[10px]",
+                                isMine
+                                  ? "text-white/80"
+                                  : msg.senderRole === "admin"
+                                  ? "text-sky-200/70"
+                                  : "text-slate-400"
                               )}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                            >
+                              <span>{formatClock(msg.createdAt)}</span>
+                              {isMine && (
+                                <span
+                                  title={
+                                    isOptimistic
+                                      ? "Sending..."
+                                      : isSeen
+                                      ? `Seen at ${formatTime(msg.readAt)}`
+                                      : "Delivered"
+                                  }
+                                  className="inline-flex items-center gap-0.5 ml-0.5"
+                                >
+                                  {isOptimistic ? (
+                                    <Clock className="w-3 h-3 opacity-70" />
+                                  ) : isSeen ? (
+                                    <>
+                                      <CheckCheck className="w-3.5 h-3.5 text-[#091322] bg-white/95 rounded-full p-0.5" />
+                                      <span className="text-[9px] font-extrabold text-white">
+                                        Seen
+                                      </span>
+                                    </>
+                                  ) : isDelivered ? (
+                                    <CheckCheck className="w-3.5 h-3.5 text-white/75" />
+                                  ) : (
+                                    <Check className="w-3 h-3 text-white/70" />
+                                  )}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })
               )}
             </div>
+
+            {/* Daraz / Shopee Style Attached Product Context Banner */}
+            {mode === "customer" &&
+              attachedProduct &&
+              activeConversation.vendorId === attachedProduct.vendorId && (
+                <div className="px-3.5 py-2.5 border-t border-[#22A8E3]/25 bg-[#EFF8FD] flex items-center justify-between gap-3 shrink-0 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <img
+                      src={attachedProduct.images[0] || "/shodepso-logo.png"}
+                      alt={attachedProduct.title}
+                      className="w-11 h-11 rounded-xl object-cover bg-white border border-[#22A8E3]/30 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-extrabold uppercase text-[#0E89C2] flex items-center gap-1">
+                        <Package className="w-3 h-3 shrink-0" />
+                        Asking about this product
+                      </p>
+                      <p className="text-xs font-extrabold text-[#091322] truncate">
+                        {attachedProduct.title}
+                      </p>
+                      <p className="text-[11px] font-extrabold text-[#0E89C2] tabular-nums">
+                        {formatLKR(attachedProduct.price)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => void handleSendProductCardOnly()}
+                      className="px-3 py-1.5 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      Send Card
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedProductId(null)}
+                      className="p-1.5 rounded-lg hover:bg-white/70 text-slate-500 cursor-pointer"
+                      title="Dismiss product card"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
 
             {/* Composer */}
             <form

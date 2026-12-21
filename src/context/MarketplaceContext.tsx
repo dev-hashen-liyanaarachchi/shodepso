@@ -954,7 +954,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           });
 
           const senderName = String(row.sender_name || "New Message");
-          const snippet = String(row.body || "").slice(0, 60);
+          const rawBody = String(row.body || "");
+          const snippet = rawBody.startsWith("[[PRODUCT_CARD:")
+            ? "Shared a product card"
+            : rawBody.slice(0, 60);
           notify(`New message from ${senderName}: "${snippet}"`, "info");
         }
       )
@@ -2000,6 +2003,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   };
 
   // ================= LIVE CHAT & ADMIN COMPLAINTS =================
+  // Daraz / Shopee Style: 1 unified chat thread per (Customer <-> Seller Store)
   const startVendorChat = async (input: {
     vendorId: string;
     vendorName: string;
@@ -2010,26 +2014,31 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (!requireSignedIn("chat with this store")) return null;
     if (!currentUser) return null;
 
-    // Reuse an existing open thread for the same vendor + orderNumber if present
-    let query = supabase
+    // Always find the customer's existing Store Chat thread with this vendor
+    const { data: existing } = await supabase
       .from("conversations")
-      .select("id")
+      .select("id, status")
       .eq("conversation_type", "vendor_chat")
       .eq("customer_id", currentUser.id)
       .eq("vendor_id", input.vendorId)
-      .eq("status", "open");
-
-    if (input.orderNumber) {
-      query = query.eq("order_number", input.orderNumber);
-    } else {
-      query = query.is("order_number", null);
-    }
-
-    const { data: existing } = await query.limit(1).maybeSingle();
+      .order("last_message_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
     let convId = existing?.id as string | undefined;
 
-    if (!convId) {
+    if (convId) {
+      // Re-open thread if resolved and update latest context if an orderNumber is attached
+      const updateFields: Record<string, unknown> = {
+        status: "open",
+        last_message_at: new Date().toISOString(),
+      };
+      if (input.orderNumber) {
+        updateFields.order_number = input.orderNumber;
+        updateFields.subject = input.subject.trim() || `Chat with ${input.vendorName}`;
+      }
+      await supabase.from("conversations").update(updateFields).eq("id", convId);
+    } else {
       const { data: created, error } = await supabase
         .from("conversations")
         .insert({
@@ -2039,7 +2048,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           customer_email: currentUser.email,
           vendor_id: input.vendorId,
           vendor_name: input.vendorName,
-          subject: input.subject.trim() || `Chat with ${input.vendorName}`,
+          subject: input.orderNumber
+            ? input.subject.trim()
+            : `Store Chat — ${input.vendorName}`,
           order_number: input.orderNumber || null,
           status: "open",
           last_message: input.initialMessage?.trim().slice(0, 160) || "",
@@ -2058,7 +2069,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       await supabase.from("messages").insert({
         conversation_id: convId,
         sender_id: currentUser.id,
-        sender_role: currentUser.role === "admin" ? "admin" : "customer",
+        sender_role: "customer",
         sender_name: currentUser.name,
         body: input.initialMessage.trim(),
       });

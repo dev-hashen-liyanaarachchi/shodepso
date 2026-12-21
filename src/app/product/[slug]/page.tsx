@@ -425,10 +425,14 @@ export default function ProductDetailPage() {
                       const convId = await startVendorChat({
                         vendorId: vendor.id,
                         vendorName: vendor.storeName,
-                        subject: `Product Inquiry — ${product.title}`,
+                        subject: `Store Chat — ${vendor.storeName}`,
                       });
                       setOpeningChat(false);
-                      if (convId) router.push(`/messages?c=${convId}`);
+                      if (convId) {
+                        router.push(
+                          `/messages?c=${convId}&product=${product.id}`
+                        );
+                      }
                     }}
                     className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold transition-all hover:brightness-105 cursor-pointer disabled:opacity-60"
                   >
