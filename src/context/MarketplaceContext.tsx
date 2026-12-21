@@ -219,6 +219,14 @@ interface MarketplaceContextValue {
     orderNumber?: string;
     initialMessage: string;
   }) => Promise<string | null>;
+  startAdminVendorChat: (input: {
+    vendorId: string;
+    vendorName: string;
+    subject: string;
+    orderNumber?: string;
+    initialMessage?: string;
+    initiatedBy: "admin" | "vendor";
+  }) => Promise<string | null>;
 
   // Vendor Actions
   applyAsVendor: (data: {
@@ -987,7 +995,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (!currentUser) return 0;
     const customerConvIds = new Set(
       chatConvsMeta
-        .filter((c) => c.customerId === currentUser.id)
+        .filter(
+          (c) =>
+            c.conversationType !== "admin_vendor_chat" &&
+            c.customerId === currentUser.id
+        )
         .map((c) => c.id)
     );
     return unreadMsgs.filter((m) => customerConvIds.has(m.conversationId))
@@ -1001,7 +1013,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         chatConvsMeta
           .filter(
             (c) =>
-              c.conversationType === "vendor_chat" && c.vendorId === vendorId
+              (c.conversationType === "vendor_chat" ||
+                c.conversationType === "admin_vendor_chat") &&
+              c.vendorId === vendorId
           )
           .map((c) => c.id)
       );
@@ -1014,7 +1028,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const adminUnreadCount = useMemo(() => {
     const adminConvIds = new Set(
       chatConvsMeta
-        .filter((c) => c.conversationType === "admin_complaint")
+        .filter(
+          (c) =>
+            c.conversationType === "admin_complaint" ||
+            c.conversationType === "admin_vendor_chat"
+        )
         .map((c) => c.id)
     );
     return unreadMsgs.filter((m) => adminConvIds.has(m.conversationId)).length;
@@ -2097,6 +2115,65 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return convId;
   };
 
+  const startAdminVendorChat = async (input: {
+    vendorId: string;
+    vendorName: string;
+    subject: string;
+    orderNumber?: string;
+    initialMessage?: string;
+    initiatedBy: "admin" | "vendor";
+  }): Promise<string | null> => {
+    if (!currentUser) return null;
+
+    const targetVendor = vendors.find((v) => v.id === input.vendorId);
+    const { data: created, error } = await supabase
+      .from("conversations")
+      .insert({
+        conversation_type: "admin_vendor_chat",
+        customer_id: targetVendor?.ownerId || currentUser.id,
+        customer_name: targetVendor?.ownerName || input.vendorName,
+        customer_email: targetVendor?.email || currentUser.email,
+        vendor_id: input.vendorId,
+        vendor_name: input.vendorName,
+        subject: input.subject.trim() || `Admin ↔ ${input.vendorName}`,
+        order_number: input.orderNumber?.trim() || null,
+        status: "open",
+        last_message: input.initialMessage?.trim().slice(0, 160) || "",
+      })
+      .select("id")
+      .single();
+
+    if (error || !created) {
+      notify(
+        `Could not start Admin ↔ Store chat: ${error?.message || "Unknown error"}`,
+        "warning"
+      );
+      return null;
+    }
+
+    const convId = String(created.id);
+    if (input.initialMessage?.trim()) {
+      await supabase.from("messages").insert({
+        conversation_id: convId,
+        sender_id: currentUser.id,
+        sender_role: input.initiatedBy,
+        sender_name:
+          input.initiatedBy === "admin"
+            ? "SHODEPSO Admin Support"
+            : input.vendorName,
+        body: input.initialMessage.trim(),
+      });
+    }
+
+    notify(
+      input.initiatedBy === "admin"
+        ? `Direct Admin chat started with ${input.vendorName}!`
+        : "Direct message sent to SHODEPSO Admin!",
+      "success"
+    );
+    return convId;
+  };
+
   const updateReturnStatus = async (
     returnId: string,
     status: ReturnRequestStatus
@@ -2829,6 +2906,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         markConversationRead,
         startVendorChat,
         startAdminComplaint,
+        startAdminVendorChat,
         applyAsVendor,
         addVendorProduct,
         updateVendorProduct,

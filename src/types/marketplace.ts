@@ -211,7 +211,10 @@ export interface AuditLogEntry {
   createdAt: string;
 }
 
-export type ConversationType = "vendor_chat" | "admin_complaint";
+export type ConversationType =
+  | "vendor_chat"
+  | "admin_complaint"
+  | "admin_vendor_chat";
 export type ConversationStatus = "open" | "resolved" | "closed";
 
 export interface Conversation {

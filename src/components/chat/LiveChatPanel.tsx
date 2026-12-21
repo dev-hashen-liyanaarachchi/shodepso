@@ -97,12 +97,17 @@ export function LiveChatPanel({
   const supabase = useMemo(() => createClient(), []);
   const {
     currentUser,
+    vendors,
     notify,
     startAdminComplaint,
+    startAdminVendorChat,
     orders,
     unreadByConversation,
     markConversationRead,
   } = useMarketplace();
+
+  const myRole: ChatMessage["senderRole"] =
+    mode === "admin" ? "admin" : mode === "vendor" ? "vendor" : "customer";
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -112,9 +117,9 @@ export function LiveChatPanel({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
 
-  const [filter, setFilter] = useState<"all" | "vendor_chat" | "admin_complaint">(
-    mode === "admin" ? "admin_complaint" : "all"
-  );
+  const [filter, setFilter] = useState<
+    "all" | "vendor_chat" | "admin_complaint" | "admin_vendor_chat"
+  >(mode === "admin" ? "all" : "all");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -124,6 +129,14 @@ export function LiveChatPanel({
   const [complaintOrderNo, setComplaintOrderNo] = useState("");
   const [complaintBody, setComplaintBody] = useState("");
   const [submittingComplaint, setSubmittingComplaint] = useState(false);
+
+  // New Direct Admin <-> Seller Chat modal (Admin & Vendor modes)
+  const [directModalOpen, setDirectModalOpen] = useState(false);
+  const [directVendorId, setDirectVendorId] = useState(vendorId || "");
+  const [directSubject, setDirectSubject] = useState("");
+  const [directOrderNo, setDirectOrderNo] = useState("");
+  const [directBody, setDirectBody] = useState("");
+  const [submittingDirect, setSubmittingDirect] = useState(false);
 
   // Scroll ONLY inside the chat feed container — never jumps the outer browser page!
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
@@ -157,11 +170,13 @@ export function LiveChatPanel({
         .order("last_message_at", { ascending: false });
 
       if (mode === "customer") {
-        query = query.eq("customer_id", currentUser.id);
+        query = query
+          .eq("customer_id", currentUser.id)
+          .neq("conversation_type", "admin_vendor_chat");
       } else if (mode === "vendor" && vendorId) {
         query = query
           .eq("vendor_id", vendorId)
-          .eq("conversation_type", "vendor_chat");
+          .in("conversation_type", ["vendor_chat", "admin_vendor_chat"]);
       }
 
       const { data, error } = await query;
@@ -461,6 +476,39 @@ export function LiveChatPanel({
     }
   };
 
+  const handleCreateDirectChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directSubject.trim() || !directBody.trim() || submittingDirect) return;
+
+    const targetId = mode === "vendor" ? vendorId || "" : directVendorId;
+    const targetStore = vendors.find((v) => v.id === targetId);
+    if (!targetStore) {
+      notify("Please select a seller store.", "warning");
+      return;
+    }
+
+    setSubmittingDirect(true);
+    const newId = await startAdminVendorChat({
+      vendorId: targetStore.id,
+      vendorName: targetStore.storeName,
+      subject: directSubject,
+      orderNumber: directOrderNo || undefined,
+      initialMessage: directBody,
+      initiatedBy: mode === "admin" ? "admin" : "vendor",
+    });
+    setSubmittingDirect(false);
+
+    if (newId) {
+      setDirectModalOpen(false);
+      setDirectSubject("");
+      setDirectOrderNo("");
+      setDirectBody("");
+      setFilter("all");
+      await loadConversations();
+      setSelectedId(newId);
+    }
+  };
+
   const myOrdersForSelect = useMemo(() => {
     if (!currentUser) return [];
     return orders.filter(
@@ -537,36 +585,74 @@ export function LiveChatPanel({
             </button>
           )}
 
-          {(mode === "customer" || mode === "admin") && (
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-bold">
-              {(mode === "admin"
-                ? ([
-                    ["admin_complaint", "Complaints"],
-                    ["vendor_chat", "Store Chats"],
-                    ["all", "All"],
-                  ] as const)
-                : ([
-                    ["all", "All"],
-                    ["vendor_chat", "Stores"],
-                    ["admin_complaint", "Admin"],
-                  ] as const)
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setFilter(key)}
-                  className={cn(
-                    "py-1.5 rounded-lg transition-all cursor-pointer",
-                    filter === key
-                      ? "bg-white text-[#091322] shadow-xs"
-                      : "text-slate-500 hover:text-[#091322]"
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          {mode === "admin" && (
+            <button
+              type="button"
+              onClick={() => {
+                setDirectVendorId(vendors[0]?.id || "");
+                setDirectModalOpen(true);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+            >
+              <Store className="w-3.5 h-3.5" />
+              + Message Seller Store
+            </button>
           )}
+
+          {mode === "vendor" && (
+            <button
+              type="button"
+              onClick={() => {
+                setDirectVendorId(vendorId || "");
+                setDirectModalOpen(true);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#091322] hover:bg-[#10203a] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-[#38BDF8]" />
+              Message SHODEPSO Admin
+            </button>
+          )}
+
+          <div
+            className={cn(
+              "grid gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-bold",
+              mode === "admin" ? "grid-cols-4" : "grid-cols-3"
+            )}
+          >
+            {(mode === "admin"
+              ? ([
+                  ["all", "All"],
+                  ["admin_complaint", "Complaints"],
+                  ["admin_vendor_chat", "Sellers"],
+                  ["vendor_chat", "Orders"],
+                ] as const)
+              : mode === "vendor"
+              ? ([
+                  ["all", "All"],
+                  ["vendor_chat", "Customers"],
+                  ["admin_vendor_chat", "Admin"],
+                ] as const)
+              : ([
+                  ["all", "All"],
+                  ["vendor_chat", "Stores"],
+                  ["admin_complaint", "Admin"],
+                ] as const)
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={cn(
+                  "py-1.5 rounded-lg transition-all cursor-pointer truncate px-1",
+                  filter === key
+                    ? "bg-white text-[#091322] shadow-xs"
+                    : "text-slate-500 hover:text-[#091322]"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden divide-y divide-slate-100">
@@ -592,12 +678,20 @@ export function LiveChatPanel({
             filteredConversations.map((conv) => {
               const isSelected = conv.id === selectedId;
               const isComplaint = conv.conversationType === "admin_complaint";
+              const isAdminVendor =
+                conv.conversationType === "admin_vendor_chat";
               const unreadCount = unreadByConversation[conv.id] || 0;
               const title =
                 mode === "customer"
                   ? isComplaint
                     ? "SHODEPSO Admin Support"
                     : conv.vendorName || "Seller Store"
+                  : mode === "vendor"
+                  ? isAdminVendor
+                    ? "SHODEPSO Admin (Official)"
+                    : conv.customerName
+                  : isAdminVendor
+                  ? `${conv.vendorName || "Seller Store"} (Direct)`
                   : conv.customerName;
 
               return (
@@ -616,7 +710,7 @@ export function LiveChatPanel({
                 >
                   <div className="flex items-center justify-between gap-2 min-w-0">
                     <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#091322] truncate min-w-0">
-                      {isComplaint ? (
+                      {isComplaint || (mode === "vendor" && isAdminVendor) ? (
                         <ShieldAlert className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                       ) : (
                         <Store className="w-3.5 h-3.5 text-[#22A8E3] shrink-0" />
@@ -723,6 +817,14 @@ export function LiveChatPanel({
                           "admin_complaint"
                           ? "SHODEPSO Admin Support"
                           : activeConversation.vendorName || "Seller Store"
+                        : mode === "vendor"
+                        ? activeConversation.conversationType ===
+                          "admin_vendor_chat"
+                          ? "SHODEPSO Admin (Official Direct Chat)"
+                          : `${activeConversation.customerName} (${activeConversation.customerEmail})`
+                        : activeConversation.conversationType ===
+                          "admin_vendor_chat"
+                        ? `Direct Store Chat: ${activeConversation.vendorName || "Seller Store"}`
                         : `${activeConversation.customerName} (${activeConversation.customerEmail})`}
                     </h3>
                     {activeConversation.orderNumber && (
@@ -778,7 +880,8 @@ export function LiveChatPanel({
                 </div>
               ) : (
                 messages.map((msg) => {
-                  const isMine = msg.senderId === currentUser?.id;
+                  // Role-accurate alignment: outgoing ALWAYS matches active portal role (customer / vendor / admin)
+                  const isMine = msg.senderRole === myRole;
                   const isOptimistic = msg.id.startsWith("opt-");
                   const isSeen = Boolean(msg.readAt);
                   const isDelivered = !isOptimistic && Boolean(msg.deliveredAt || msg.createdAt);
@@ -997,6 +1100,130 @@ export function LiveChatPanel({
               <button
                 type="button"
                 onClick={() => setComplaintOpen(false)}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-[#091322] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Direct Admin <-> Seller Chat Modal */}
+      {directModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+            onClick={() => !submittingDirect && setDirectModalOpen(false)}
+          />
+          <form
+            onSubmit={handleCreateDirectChat}
+            className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-[#22A8E3]/25 p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
+                {mode === "admin" ? (
+                  <>
+                    <Store className="w-4 h-4 text-[#22A8E3]" />
+                    Direct Message to Seller Store
+                  </>
+                ) : (
+                  <>
+                    <ShieldAlert className="w-4 h-4 text-[#22A8E3]" />
+                    Message SHODEPSO Admin
+                  </>
+                )}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDirectModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              {mode === "admin"
+                ? "Private direct channel between SHODEPSO Admin and the selected Seller Store (hidden from customers)."
+                : "Private direct channel with SHODEPSO Admin for store name changes, order disputes, or support."}
+            </p>
+
+            {mode === "admin" && (
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Select Seller Store *
+                </label>
+                <select
+                  required
+                  value={directVendorId}
+                  onChange={(e) => setDirectVendorId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-bold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
+                >
+                  <option value="">-- Choose Store --</option>
+                  {vendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.storeName} ({v.city} • {v.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Subject *
+              </label>
+              <input
+                required
+                value={directSubject}
+                onChange={(e) => setDirectSubject(e.target.value)}
+                placeholder={
+                  mode === "admin"
+                    ? "e.g., Order #SHD-2026-1817 Cancellation Notice"
+                    : "e.g., Store Name Change Request / Order Dispute"
+                }
+                className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Related Order # (Optional)
+              </label>
+              <input
+                value={directOrderNo}
+                onChange={(e) => setDirectOrderNo(e.target.value)}
+                placeholder="e.g., SHD-2026-1817"
+                className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Message *
+              </label>
+              <textarea
+                required
+                rows={4}
+                value={directBody}
+                onChange={(e) => setDirectBody(e.target.value)}
+                placeholder="Write your official message..."
+                className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={submittingDirect}
+                className="flex-1 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+              >
+                {submittingDirect ? "Sending..." : "Start Direct Chat"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectModalOpen(false)}
                 className="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-[#091322] cursor-pointer"
               >
                 Cancel

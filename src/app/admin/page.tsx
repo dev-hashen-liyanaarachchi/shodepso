@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   Loader2,
   Lock,
+  MessageSquare,
   Package,
   Pencil,
   RefreshCw,
@@ -90,6 +91,7 @@ export default function AdminPanelPage() {
     updatePayoutStatus,
     updateReturnStatus,
     adminUnreadCount,
+    startAdminVendorChat,
     updatePlatformSettings,
   } = useMarketplace();
 
@@ -100,6 +102,9 @@ export default function AdminPanelPage() {
   const [gateChecking, setGateChecking] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [activeAdminChatId, setActiveAdminChatId] = useState<string | null>(
+    null
+  );
   const [vendorsPage, setVendorsPage] = useState(1);
   const [renamingVendorId, setRenamingVendorId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -844,6 +849,25 @@ export default function AdminPanelPage() {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              onClick={async () => {
+                                const convId = await startAdminVendorChat({
+                                  vendorId: v.id,
+                                  vendorName: v.storeName,
+                                  subject: `Official Message from SHODEPSO Admin`,
+                                  initiatedBy: "admin",
+                                });
+                                if (convId) {
+                                  setActiveAdminChatId(convId);
+                                  setActiveTab("complaints");
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-[11px] font-bold transition-colors cursor-pointer"
+                              title="Direct message this Seller Store"
+                            >
+                              <MessageSquare className="w-3 h-3" /> Message
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                 setRenamingVendorId(v.id);
                                 setRenameDraft(v.storeName);
@@ -1368,7 +1392,10 @@ export default function AdminPanelPage() {
                 store conversations in real time.
               </p>
             </div>
-            <LiveChatPanel mode="admin" />
+            <LiveChatPanel
+              mode="admin"
+              initialConversationId={activeAdminChatId}
+            />
           </div>
         )}
 
