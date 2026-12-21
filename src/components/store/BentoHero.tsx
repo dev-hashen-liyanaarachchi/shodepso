@@ -45,7 +45,15 @@ export function BentoHero({
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [deckPaused, setDeckPaused] = useState(false);
+  const [isMobileView, setIsMobileView] = useState(false);
   const [district, setDistrict] = useState<string>("Colombo");
+
+  useEffect(() => {
+    const check = () => setIsMobileView(window.innerWidth < 640);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
 
   const [secondsLeft, setSecondsLeft] = useState(5 * 3600 + 41 * 60 + 28);
   useEffect(() => {
@@ -101,7 +109,7 @@ export function BentoHero({
   };
 
   return (
-    <section className="relative overflow-hidden shodepso-dot-canvas border-b border-[#22A8E3]/15">
+    <section className="relative z-0 overflow-hidden shodepso-dot-canvas border-b border-[#22A8E3]/15">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-6 lg:pt-5 lg:pb-7">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           {/* LEFT: Compact Spatial Editorial Stage */}
@@ -168,8 +176,8 @@ export function BentoHero({
             </div>
 
             {/* Quick Lens Mood Pills */}
-            <div className="pt-2 flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">
+            <div className="pt-2 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1 shrink-0">
                 Quick Lens:
               </span>
               {moods.map((m) => {
@@ -181,7 +189,7 @@ export function BentoHero({
                     type="button"
                     onClick={() => handleMoodClick(m.id)}
                     className={cn(
-                      "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer border",
+                      "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer border shrink-0 whitespace-nowrap",
                       active
                         ? "bg-[#091322] text-white border-[#091322] shadow-sm"
                         : "bg-white/90 text-slate-700 border-slate-200 hover:border-[#22A8E3] hover:text-[#0E89C2]"
@@ -208,7 +216,7 @@ export function BentoHero({
             onMouseEnter={() => setDeckPaused(true)}
             onMouseLeave={() => setDeckPaused(false)}
           >
-            <div className="relative h-[265px] sm:h-[285px] flex items-center justify-center select-none">
+            <div className="relative h-[255px] sm:h-[285px] flex items-center justify-center select-none overflow-hidden sm:overflow-visible">
               <div className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#22A8E3]/20 blur-3xl" />
 
               {total === 0 ? (
@@ -265,12 +273,20 @@ export function BentoHero({
                         layout
                         initial={false}
                         animate={{
-                          x: isCenter ? 0 : isLeft ? -135 : 135,
+                          x: isCenter
+                            ? 0
+                            : isLeft
+                            ? isMobileView
+                              ? -68
+                              : -135
+                            : isMobileView
+                            ? 68
+                            : 135,
                           y: isCenter ? 0 : 14,
                           scale: isCenter ? 1 : 0.84,
-                          rotate: isCenter ? 0 : isLeft ? -8 : 8,
-                          zIndex: isCenter ? 30 : 15,
-                          opacity: isCenter ? 1 : 0.72,
+                          rotate: isCenter ? 0 : isLeft ? -7 : 7,
+                          zIndex: isCenter ? 10 : 5,
+                          opacity: isCenter ? 1 : isMobileView ? 0.5 : 0.72,
                         }}
                         transition={{
                           type: "spring",
@@ -281,7 +297,7 @@ export function BentoHero({
                           if (!isCenter) setActiveIdx(idx);
                         }}
                         className={cn(
-                          "absolute w-[250px] sm:w-[300px] rounded-[26px] overflow-hidden border transition-shadow",
+                          "absolute w-[262px] max-w-[calc(100vw-2.5rem)] sm:w-[300px] rounded-[24px] sm:rounded-[26px] overflow-hidden border transition-shadow",
                           isCenter
                             ? "shodepso-dark-card text-white border-[#38BDF8]/45 shadow-2xl shadow-[#091322]/30"
                             : "bg-white text-[#091322] border-slate-200 shadow-lg cursor-pointer hover:opacity-95"
@@ -387,7 +403,7 @@ export function BentoHero({
                   })}
 
                   {total > 1 && (
-                    <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 bg-white/95 backdrop-blur-md border border-[#22A8E3]/25 rounded-full px-2.5 py-1 shadow-md">
+                    <div className="absolute bottom-0 sm:-bottom-1 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-white/95 backdrop-blur-md border border-[#22A8E3]/25 rounded-full px-2.5 py-1 shadow-md">
                       <button
                         type="button"
                         onClick={() =>

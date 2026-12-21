@@ -528,7 +528,7 @@ export function LiveChatPanel({
   );
 
   return (
-    <div className="w-full max-w-full rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col lg:flex-row h-[620px] sm:h-[660px]">
+    <div className="w-full max-w-full rounded-2xl sm:rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col lg:flex-row h-[calc(100dvh-215px)] min-h-[460px] max-h-[700px] lg:h-[660px]">
       {/* Left Pane: Conversation List */}
       <div
         className={cn(

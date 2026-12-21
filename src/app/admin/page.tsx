@@ -492,25 +492,32 @@ export default function AdminPanelPage() {
 
   return (
     <div className="min-h-screen bg-[#F4FAFE] flex flex-col lg:flex-row">
-      {/* Sidebar */}
-      <aside className="w-full lg:w-72 bg-[#091322] text-white flex flex-col justify-between shrink-0 border-r border-[#22A8E3]/25">
+      {/* Sidebar (Compact Top Bar + Horizontal Pills on Mobile) */}
+      <aside className="w-full lg:w-72 bg-[#091322] text-white flex flex-col justify-between shrink-0 border-b lg:border-b-0 lg:border-r border-[#22A8E3]/25">
         <div>
-          <div className="p-6 border-b border-white/10">
+          <div className="px-4 py-3.5 lg:p-6 border-b border-white/10 flex items-center justify-between lg:block gap-2">
             <Link href="/">
               <ShodepsoLogo variant="dark" size="sm" />
             </Link>
-            <div className="mt-4 flex items-center justify-between">
+            <div className="lg:mt-4 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#22A8E3]/20 text-[#38BDF8] text-[10px] font-extrabold uppercase tracking-wider">
                 <ShieldCheck className="w-3 h-3" /> Super Admin
               </span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400">
+              <button
+                type="button"
+                onClick={() => setAdminUnlocked(false)}
+                className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-extrabold cursor-pointer"
+              >
+                <Lock className="w-3 h-3" /> Lock
+              </button>
+              <span className="hidden lg:inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400">
                 <Database className="w-3 h-3" />
                 Live DB + R2
               </span>
             </div>
           </div>
 
-          <nav className="p-3 space-y-1">
+          <nav className="p-2.5 lg:p-3 flex lg:flex-col gap-1.5 lg:gap-1 overflow-x-auto no-scrollbar">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -520,14 +527,14 @@ export default function AdminPanelPage() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   className={cn(
-                    "w-full flex items-center justify-between px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer",
+                    "shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2.5 lg:px-4 lg:py-3 rounded-xl lg:rounded-2xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap",
                     active
                       ? "shodepso-cyan-gradient text-white shadow-lg shadow-[#22A8E3]/25"
-                      : "text-slate-300 hover:bg-white/5 hover:text-white"
+                      : "text-slate-300 bg-white/5 lg:bg-transparent hover:bg-white/10 hover:text-white"
                   )}
                 >
-                  <span className="flex items-center gap-3">
-                    <Icon className="w-4 h-4" />
+                  <span className="flex items-center gap-2 lg:gap-3">
+                    <Icon className="w-4 h-4 shrink-0" />
                     {item.label}
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
@@ -548,7 +555,7 @@ export default function AdminPanelPage() {
           </nav>
         </div>
 
-        <div className="p-4 border-t border-white/10 space-y-2">
+        <div className="hidden lg:block p-4 border-t border-white/10 space-y-2">
           <button
             type="button"
             onClick={() => setAdminUnlocked(false)}

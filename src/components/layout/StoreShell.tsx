@@ -10,9 +10,9 @@ import { CommandSearchModal } from "@/components/store/CommandSearchModal";
 
 export function StoreShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7FBFE]">
+    <div className="min-h-screen flex flex-col bg-[#F7FBFE] overflow-x-clip">
       <StoreHeader />
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 min-w-0">{children}</main>
       <StoreFooter />
       <CartDrawer />
       <QuickViewModal />

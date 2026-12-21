@@ -18,13 +18,14 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
     background-color: #F6FBFE;
     color: #091322;
     font-family: var(--font-jakarta), system-ui, -apple-system, sans-serif;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 }
 
@@ -113,4 +114,12 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #22A8E3;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

@@ -60,7 +60,7 @@ export function StageZeroShowcase() {
           </div>
 
           {/* Horizontal Thumbnail Switcher Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
             {featured.map((item, idx) => {
               const isCurrent = idx === selectedIndex;
               return (
@@ -200,8 +200,8 @@ export function StageZeroShowcase() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="text-right">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3 w-full sm:w-auto shrink-0">
+                  <div className="text-left sm:text-right">
                     <p className="text-xl sm:text-2xl font-extrabold text-[#38BDF8] tabular-nums leading-none">
                       {formatLKR(active.price)}
                     </p>

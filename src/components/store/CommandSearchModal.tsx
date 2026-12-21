@@ -45,7 +45,7 @@ export function CommandSearchModal() {
     .slice(0, 3);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4">
+    <div className="fixed inset-0 z-[70] flex items-start justify-center pt-16 sm:pt-24 px-4">
       <div
         className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
         onClick={() => setSearchOpen(false)}
