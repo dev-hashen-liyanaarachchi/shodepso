@@ -17,6 +17,7 @@ import {
   BuyerRequestStatus,
   CartItem,
   Category,
+  LiveStageMode,
   Order,
   OrderItem,
   OrderItemStatus,
@@ -50,6 +51,7 @@ const DEFAULT_SETTINGS: PlatformSettings = {
     "Discover verified multi-vendor tech, lifestyle & home essentials at unbeatable islandwide prices.",
   supportPhone: "+94 77 123 4567",
   supportEmail: "support@shodepso.com",
+  stageDefaultMode: "spotlight",
 };
 
 interface ToastItem {
@@ -305,6 +307,7 @@ interface MarketplaceContextValue {
   updateVendorCommission: (vendorId: string, commissionRate: number) => Promise<void>;
   moderateProduct: (productId: string, status: ProductStatus) => Promise<void>;
   toggleProductFlashDeal: (productId: string) => Promise<void>;
+  toggleProductStageSpotlight: (productId: string) => Promise<void>;
   verifyOrderPayment: (orderId: string) => Promise<void>;
   updatePayoutStatus: (payoutId: string, status: PayoutStatus) => Promise<void>;
   updateReturnStatus: (
@@ -385,6 +388,7 @@ function mapProduct(row: any): Product {
     imageKeys: rawKeys,
     badge: row.badge || undefined,
     isFlashDeal: Boolean(row.is_flash_deal),
+    isStageSpotlight: Boolean(row.is_stage_spotlight),
     flashClaimedPercent:
       row.flash_claimed_percent !== null &&
       row.flash_claimed_percent !== undefined
@@ -683,6 +687,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           heroSubtitle: s.hero_subtitle,
           supportPhone: s.support_phone,
           supportEmail: s.support_email,
+          stageDefaultMode:
+            (s.stage_default_mode as LiveStageMode) || "spotlight",
         });
       }
 
@@ -3238,6 +3244,31 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     notify("Flash Deal spotlight updated!", "info");
   };
 
+  const toggleProductStageSpotlight = async (productId: string) => {
+    const product = products.find((p) => p.id === productId);
+    if (!product) return;
+    const nextVal = !product.isStageSpotlight;
+    const { error } = await supabase
+      .from("products")
+      .update({ is_stage_spotlight: nextVal })
+      .eq("id", productId);
+    if (error) {
+      notify(error.message, "warning");
+      return;
+    }
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === productId ? { ...p, isStageSpotlight: nextVal } : p
+      )
+    );
+    notify(
+      nextVal
+        ? `"${product.title}" pinned to Homepage Live Stage Spotlight!`
+        : `"${product.title}" removed from Live Stage Spotlight.`,
+      "success"
+    );
+  };
+
   const verifyOrderPayment = async (orderId: string) => {
     const { error } = await supabase
       .from("orders")
@@ -3291,6 +3322,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       payload.hero_title_line_2 = updates.heroTitleLine2;
     if (updates.heroSubtitle !== undefined)
       payload.hero_subtitle = updates.heroSubtitle;
+    if (updates.stageDefaultMode !== undefined)
+      payload.stage_default_mode = updates.stageDefaultMode;
 
     const { error } = await supabase
       .from("platform_settings")
@@ -3387,6 +3420,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         updateVendorCommission,
         moderateProduct,
         toggleProductFlashDeal,
+        toggleProductStageSpotlight,
         verifyOrderPayment,
         updatePayoutStatus,
         updateReturnStatus,

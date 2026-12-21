@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sliders,
+  Sparkles,
   Store,
   Trash2,
   Users,
@@ -50,6 +51,7 @@ import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import { useMarketplace } from "@/context/MarketplaceContext";
+import { LiveStageMode } from "@/types/marketplace";
 import { createClient } from "@/lib/supabase/client";
 import { cn, formatLKR } from "@/lib/utils";
 
@@ -86,6 +88,7 @@ export default function AdminPanelPage() {
     moderateProduct,
     deleteProduct,
     toggleProductFlashDeal,
+    toggleProductStageSpotlight,
     verifyOrderPayment,
     sellerCancelOrderItem,
     updatePayoutStatus,
@@ -152,6 +155,9 @@ export default function AdminPanelPage() {
   const [hero1, setHero1] = useState(settings.heroTitleLine1);
   const [hero2, setHero2] = useState(settings.heroTitleLine2);
   const [heroSub, setHeroSub] = useState(settings.heroSubtitle);
+  const [stageMode, setStageMode] = useState<LiveStageMode>(
+    settings.stageDefaultMode || "spotlight"
+  );
 
   useEffect(() => {
     setAnnouncement(settings.announcementText);
@@ -160,6 +166,7 @@ export default function AdminPanelPage() {
     setHero1(settings.heroTitleLine1);
     setHero2(settings.heroTitleLine2);
     setHeroSub(settings.heroSubtitle);
+    setStageMode(settings.stageDefaultMode || "spotlight");
   }, [settings]);
 
   const pendingVendors = vendors.filter((v) => v.status === "pending");
@@ -295,6 +302,7 @@ export default function AdminPanelPage() {
       heroTitleLine1: hero1,
       heroTitleLine2: hero2,
       heroSubtitle: heroSub,
+      stageDefaultMode: stageMode,
     });
   };
 
@@ -941,7 +949,7 @@ export default function AdminPanelPage() {
                     <th className="px-6 py-3.5">Product</th>
                     <th className="px-4 py-3.5">Vendor</th>
                     <th className="px-4 py-3.5">Price</th>
-                    <th className="px-4 py-3.5">Flash Deal</th>
+                    <th className="px-4 py-3.5">Spotlight / Flash</th>
                     <th className="px-4 py-3.5">Status</th>
                     <th className="px-6 py-3.5 text-right">Action</th>
                   </tr>
@@ -972,19 +980,35 @@ export default function AdminPanelPage() {
                           {formatLKR(p.price)}
                         </td>
                         <td className="px-4 py-3.5">
-                          <button
-                            type="button"
-                            onClick={() => toggleProductFlashDeal(p.id)}
-                            className={cn(
-                              "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold cursor-pointer",
-                              p.isFlashDeal
-                                ? "bg-[#22A8E3] text-white"
-                                : "bg-slate-100 text-slate-500"
-                            )}
-                          >
-                            <Zap className="w-3 h-3" />
-                            {p.isFlashDeal ? "Live Flash" : "Make Flash"}
-                          </button>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleProductStageSpotlight(p.id)}
+                              className={cn(
+                                "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold cursor-pointer",
+                                p.isStageSpotlight
+                                  ? "bg-[#091322] text-[#38BDF8] ring-1 ring-[#38BDF8]/50"
+                                  : "bg-slate-100 text-slate-500 hover:bg-[#EFF8FD] hover:text-[#0E89C2]"
+                              )}
+                              title="Pin to Homepage Interactive Live Stage Spotlight"
+                            >
+                              <Sparkles className="w-3 h-3" />
+                              {p.isStageSpotlight ? "Live Stage ★" : "Pin Stage"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleProductFlashDeal(p.id)}
+                              className={cn(
+                                "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold cursor-pointer",
+                                p.isFlashDeal
+                                  ? "bg-[#22A8E3] text-white"
+                                  : "bg-slate-100 text-slate-500"
+                              )}
+                            >
+                              <Zap className="w-3 h-3" />
+                              {p.isFlashDeal ? "Live Flash" : "Flash"}
+                            </button>
+                          </div>
                         </td>
                         <td className="px-4 py-3.5 uppercase text-[10px] font-extrabold">
                           {p.status}
@@ -1746,6 +1770,30 @@ export default function AdminPanelPage() {
                 onChange={(e) => setHeroSub(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
               />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Default Interactive Live Stage Mode (Homepage)
+              </label>
+              <select
+                value={stageMode}
+                onChange={(e) => setStageMode(e.target.value as LiveStageMode)}
+                className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-bold text-[#091322]"
+              >
+                <option value="spotlight">
+                  ★ Admin Spotlight / Sponsored Picks (Pin products in Product Moderation)
+                </option>
+                <option value="flash">
+                  🔥 Top Discounts &amp; Flash Deals (Highest % OFF first)
+                </option>
+                <option value="bestsellers">
+                  🏆 Best Sellers &amp; Top Rated (Most Sold + Highest Rating)
+                </option>
+                <option value="newest">
+                  ⚡ New Arrivals (Latest Published Products)
+                </option>
+              </select>
             </div>
 
             <button

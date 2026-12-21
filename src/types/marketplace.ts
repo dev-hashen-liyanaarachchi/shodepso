@@ -82,6 +82,7 @@ export interface Product {
   imageKeys: string[];
   badge?: "Best Seller" | "New" | "Top Rated" | "Flash Deal" | "Verified" | string;
   isFlashDeal?: boolean;
+  isStageSpotlight?: boolean;
   flashClaimedPercent?: number;
   freeShipping?: boolean;
   warranty?: string;
@@ -288,6 +289,8 @@ export interface BuyerRequest {
   createdAt: string;
 }
 
+export type LiveStageMode = "spotlight" | "flash" | "bestsellers" | "newest";
+
 export interface PlatformSettings {
   announcementText: string;
   freeShippingThreshold: number;
@@ -297,4 +300,5 @@ export interface PlatformSettings {
   heroSubtitle: string;
   supportPhone: string;
   supportEmail: string;
+  stageDefaultMode?: LiveStageMode;
 }
