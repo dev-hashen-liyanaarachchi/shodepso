@@ -100,9 +100,9 @@ export default function SellerCenterPage() {
     updateVendorStoreProfile,
   } = useMarketplace();
 
+  // Strict ownership isolation: ONLY the actual store owner can open their Seller Center
   const accessibleVendors = useMemo(() => {
     if (!currentUser) return [];
-    if (currentUser.role === "admin") return vendors;
     return vendors.filter((v) => v.ownerId === currentUser.id);
   }, [currentUser, vendors]);
 
@@ -590,7 +590,7 @@ export default function SellerCenterPage() {
     );
   }
 
-  if (vendor.status !== "approved" && currentUser.role !== "admin") {
+  if (vendor.status !== "approved") {
     return (
       <div className="min-h-screen bg-[#F4FAFE] flex items-center justify-center p-4">
         <div className="max-w-md w-full rounded-[32px] bg-white border border-amber-300 p-8 text-center shadow-xl space-y-4">

@@ -560,15 +560,6 @@ export default function AdminPanelPage() {
             <span>Live Storefront</span>
             <ArrowUpRight className="w-3.5 h-3.5 text-[#38BDF8]" />
           </Link>
-          <Link
-            href="/seller"
-            className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#22A8E3]/15 hover:bg-[#22A8E3]/25 text-xs font-bold text-[#38BDF8] transition-colors"
-          >
-            <span className="flex items-center gap-1.5">
-              <Store className="w-3.5 h-3.5" /> Seller Center
-            </span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </Link>
         </div>
       </aside>
 
