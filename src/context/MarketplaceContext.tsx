@@ -79,6 +79,7 @@ interface NewProductInput {
   fallbackImageUrl?: string;
   warranty?: string;
   isFlashDeal?: boolean;
+  variants?: { name: string; options: string[] }[];
   variantName?: string;
   variantOptions?: string;
 }
@@ -100,6 +101,7 @@ export interface EditProductInput {
   removedImageKeys: string[];
   warranty?: string;
   isFlashDeal?: boolean;
+  variants?: { name: string; options: string[] }[];
   variantName?: string;
   variantOptions?: string;
 }
@@ -2325,12 +2327,30 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       uploadedKeys.push(input.fallbackImageUrl.trim());
     }
 
-    const opts = input.variantOptions
-      ? input.variantOptions
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : ["Standard"];
+    const normalizedVariants =
+      input.variants && input.variants.length > 0
+        ? input.variants
+            .map((v) => ({
+              name: v.name.trim() || "Option",
+              options: v.options.map((o) => o.trim()).filter(Boolean),
+            }))
+            .filter((v) => v.options.length > 0)
+        : [
+            {
+              name: input.variantName?.trim() || "Option",
+              options: input.variantOptions
+                ? input.variantOptions
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                : ["Standard"],
+            },
+          ];
+
+    const finalVariants =
+      normalizedVariants.length > 0
+        ? normalizedVariants
+        : [{ name: "Option", options: ["Standard"] }];
 
     const { data: inserted, error } = await supabase
       .from("products")
@@ -2359,7 +2379,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         warranty: input.warranty || "1 Year Seller Warranty",
         sku: `SHD-${productId.slice(0, 6).toUpperCase()}`,
         status: "active",
-        variants: [{ name: input.variantName || "Option", options: opts }],
+        variants: finalVariants,
         specs: {
           Condition: "Brand New",
           Warranty: input.warranty || "1 Year Seller Warranty",
@@ -2403,12 +2423,30 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       }
     }
 
-    const opts = input.variantOptions
-      ? input.variantOptions
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : ["Standard"];
+    const normalizedVariants =
+      input.variants && input.variants.length > 0
+        ? input.variants
+            .map((v) => ({
+              name: v.name.trim() || "Option",
+              options: v.options.map((o) => o.trim()).filter(Boolean),
+            }))
+            .filter((v) => v.options.length > 0)
+        : [
+            {
+              name: input.variantName?.trim() || "Option",
+              options: input.variantOptions
+                ? input.variantOptions
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                : ["Standard"],
+            },
+          ];
+
+    const finalVariants =
+      normalizedVariants.length > 0
+        ? normalizedVariants
+        : [{ name: "Option", options: ["Standard"] }];
 
     const { error } = await supabase
       .from("products")
@@ -2431,7 +2469,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         is_flash_deal: Boolean(input.isFlashDeal),
         free_shipping: input.price >= settings.freeShippingThreshold,
         warranty: input.warranty || "1 Year Seller Warranty",
-        variants: [{ name: input.variantName || "Option", options: opts }],
+        variants: finalVariants,
         updated_at: new Date().toISOString(),
       })
       .eq("id", input.productId);

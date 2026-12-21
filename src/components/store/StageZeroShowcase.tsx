@@ -24,18 +24,23 @@ export function StageZeroShowcase() {
   const { products, getVendorById, addToCart, setCartOpen } = useMarketplace();
   const featured = products.filter((p) => p.status === "active").slice(0, 4);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [chosenVariant, setChosenVariant] = useState<string>("");
+  const [chosenVariants, setChosenVariants] = useState<Record<string, string>>(
+    {}
+  );
 
   const active = featured[selectedIndex] || featured[0];
   if (!active) return null;
 
   const vendor = getVendorById(active.vendorId);
   const discount = calcDiscountPercent(active.price, active.compareAtPrice);
-  const primaryVariant = active.variants[0];
   const effectiveVariant =
-    chosenVariant && primaryVariant?.options.includes(chosenVariant)
-      ? chosenVariant
-      : primaryVariant?.options[0] || "Standard";
+    active.variants
+      .map((v) => {
+        const chosen = chosenVariants[v.name];
+        return chosen && v.options.includes(chosen) ? chosen : v.options[0];
+      })
+      .filter(Boolean)
+      .join(" / ") || "Standard";
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -69,7 +74,7 @@ export function StageZeroShowcase() {
                   type="button"
                   onClick={() => {
                     setSelectedIndex(idx);
-                    setChosenVariant("");
+                    setChosenVariants({});
                   }}
                   className={cn(
                     "flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border text-xs font-bold transition-all shrink-0 cursor-pointer",
@@ -167,37 +172,50 @@ export function StageZeroShowcase() {
 
               {/* Interactive Variant Selector + CTA */}
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2">
-                <div className="space-y-2">
-                  {primaryVariant && (
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                        Select {primaryVariant.name}
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {primaryVariant.options.map((opt) => {
-                          const selected = effectiveVariant === opt;
-                          return (
-                            <button
-                              key={opt}
-                              type="button"
-                              onClick={() => setChosenVariant(opt)}
-                              className={cn(
-                                "px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer",
-                                selected
-                                  ? "bg-[#22A8E3] text-white border-[#38BDF8]"
-                                  : "bg-white/10 text-slate-200 border-white/15 hover:bg-white/20"
-                              )}
-                            >
-                              {selected && (
-                                <Check className="w-3 h-3 inline mr-1" />
-                              )}
-                              {opt}
-                            </button>
-                          );
-                        })}
+                <div className="space-y-3">
+                  {active.variants.map((variant) => {
+                    const currentVal =
+                      chosenVariants[variant.name] &&
+                      variant.options.includes(chosenVariants[variant.name])
+                        ? chosenVariants[variant.name]
+                        : variant.options[0];
+                    return (
+                      <div key={variant.name}>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                          Select {variant.name}:{" "}
+                          <span className="text-white">{currentVal}</span>
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {variant.options.map((opt) => {
+                            const selected = currentVal === opt;
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() =>
+                                  setChosenVariants((prev) => ({
+                                    ...prev,
+                                    [variant.name]: opt,
+                                  }))
+                                }
+                                className={cn(
+                                  "px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer",
+                                  selected
+                                    ? "bg-[#22A8E3] text-white border-[#38BDF8]"
+                                    : "bg-white/10 text-slate-200 border-white/15 hover:bg-white/20"
+                                )}
+                              >
+                                {selected && (
+                                  <Check className="w-3 h-3 inline mr-1" />
+                                )}
+                                {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3 w-full sm:w-auto shrink-0">

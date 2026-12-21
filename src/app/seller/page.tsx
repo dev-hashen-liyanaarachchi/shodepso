@@ -131,8 +131,9 @@ export default function SellerCenterPage() {
   const [epStock, setEpStock] = useState("0");
   const [epShortDesc, setEpShortDesc] = useState("");
   const [epDesc, setEpDesc] = useState("");
-  const [epVariantName, setEpVariantName] = useState("Color");
-  const [epVariantOpts, setEpVariantOpts] = useState("Standard");
+  const [epVariants, setEpVariants] = useState<
+    { uid: string; name: string; optionsText: string }[]
+  >([{ uid: "ep-v-0", name: "Color", optionsText: "Standard" }]);
   const [epWarranty, setEpWarranty] = useState("");
   const [epFlash, setEpFlash] = useState(false);
   const [epOrderedImages, setEpOrderedImages] = useState<
@@ -176,8 +177,9 @@ export default function SellerCenterPage() {
   const [newImages, setNewImages] = useState<
     { uid: string; file: File; previewUrl: string }[]
   >([]);
-  const [newVariantName, setNewVariantName] = useState("Color");
-  const [newVariantOpts, setNewVariantOpts] = useState("Standard");
+  const [newVariants, setNewVariants] = useState<
+    { uid: string; name: string; optionsText: string }[]
+  >([{ uid: "new-v-0", name: "Color", optionsText: "Standard" }]);
   const [newWarranty, setNewWarranty] = useState("1 Year Seller Warranty");
   const [newFlash, setNewFlash] = useState(false);
 
@@ -310,8 +312,15 @@ export default function SellerCenterPage() {
     setEpStock(String(product.stock));
     setEpShortDesc(product.shortDescription);
     setEpDesc(product.description);
-    setEpVariantName(product.variants[0]?.name || "Color");
-    setEpVariantOpts(product.variants[0]?.options?.join(", ") || "Standard");
+    setEpVariants(
+      product.variants && product.variants.length > 0
+        ? product.variants.map((v, idx) => ({
+            uid: `ep-v-${idx}-${v.name}`,
+            name: v.name || "Option",
+            optionsText: Array.isArray(v.options) ? v.options.join(", ") : "",
+          }))
+        : [{ uid: "ep-v-0", name: "Color", optionsText: "Standard" }]
+    );
     setEpWarranty(product.warranty || "1 Year Seller Warranty");
     setEpFlash(Boolean(product.isFlashDeal));
     setEpOrderedImages(
@@ -373,6 +382,16 @@ export default function SellerCenterPage() {
       return;
     }
     setEditSaving(true);
+    const parsedEditVariants = epVariants
+      .map((v) => ({
+        name: v.name.trim() || "Option",
+        options: v.optionsText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      }))
+      .filter((v) => v.options.length > 0);
+
     const ok = await updateVendorProduct({
       productId: editingProduct.id,
       categorySlug: epCat,
@@ -390,8 +409,7 @@ export default function SellerCenterPage() {
       removedImageKeys: epRemovedKeys,
       warranty: epWarranty,
       isFlashDeal: epFlash,
-      variantName: epVariantName,
-      variantOptions: epVariantOpts,
+      variants: parsedEditVariants,
     });
     setEditSaving(false);
     if (ok) {
@@ -452,6 +470,16 @@ export default function SellerCenterPage() {
       return;
     }
     setPublishing(true);
+    const parsedNewVariants = newVariants
+      .map((v) => ({
+        name: v.name.trim() || "Option",
+        options: v.optionsText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      }))
+      .filter((v) => v.options.length > 0);
+
     const created = await addVendorProduct({
       vendorId: vendor.id,
       categorySlug: newCat,
@@ -464,8 +492,7 @@ export default function SellerCenterPage() {
       imageFiles: newImages.map((i) => i.file),
       warranty: newWarranty,
       isFlashDeal: newFlash,
-      variantName: newVariantName,
-      variantOptions: newVariantOpts,
+      variants: parsedNewVariants,
     });
     setPublishing(false);
     if (created) {
@@ -475,6 +502,7 @@ export default function SellerCenterPage() {
       setNewShortDesc("");
       setNewDesc("");
       setNewImages([]);
+      setNewVariants([{ uid: `new-v-${Date.now()}`, name: "Color", optionsText: "Standard" }]);
       setAddModalOpen(false);
       setActiveTab("products");
       setProductsPage(1);
@@ -1896,26 +1924,143 @@ export default function SellerCenterPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Variant Label
-                  </label>
-                  <input
-                    value={epVariantName}
-                    onChange={(e) => setEpVariantName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  />
+              {/* Multi-Variant Groups Builder (Color, Size, Storage, etc.) */}
+              <div className="rounded-2xl border border-[#22A8E3]/25 bg-[#F7FBFE] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#091322]">
+                      Product Variants ({epVariants.length} group
+                      {epVariants.length === 1 ? "" : "s"})
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      Add multiple labels like <strong>Color</strong> +{" "}
+                      <strong>Size</strong> (e.g., Red, Black + 34, 35, 36)
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[
+                      { label: "Color", sample: "Red, Black, White" },
+                      { label: "Size", sample: "34, 35, 36, 37, 38" },
+                      { label: "Storage", sample: "128GB, 256GB, 512GB" },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          setEpVariants((prev) => [
+                            ...prev,
+                            {
+                              uid: `ep-v-${Date.now()}-${preset.label}`,
+                              name: preset.label,
+                              optionsText: preset.sample,
+                            },
+                          ])
+                        }
+                        className="px-2 py-1 rounded-lg bg-white hover:bg-[#EFF8FD] border border-slate-200 text-[10px] font-extrabold text-[#0E89C2] cursor-pointer"
+                      >
+                        + {preset.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEpVariants((prev) => [
+                          ...prev,
+                          {
+                            uid: `ep-v-${Date.now()}`,
+                            name: "",
+                            optionsText: "",
+                          },
+                        ])
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[#091322] hover:bg-[#22A8E3] text-white text-[10px] font-extrabold cursor-pointer"
+                    >
+                      + Custom
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Options (comma-separated)
-                  </label>
-                  <input
-                    value={epVariantOpts}
-                    onChange={(e) => setEpVariantOpts(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  />
+
+                <div className="space-y-2.5">
+                  {epVariants.map((row, idx) => {
+                    const chips = row.optionsText
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    return (
+                      <div
+                        key={row.uid}
+                        className="rounded-xl bg-white border border-slate-200 p-2.5 space-y-2"
+                      >
+                        <div className="grid grid-cols-12 gap-2 items-end">
+                          <div className="col-span-4">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                              Label #{idx + 1}
+                            </label>
+                            <input
+                              value={row.name}
+                              onChange={(e) =>
+                                setEpVariants((prev) =>
+                                  prev.map((item) =>
+                                    item.uid === row.uid
+                                      ? { ...item, name: e.target.value }
+                                      : item
+                                  )
+                                )
+                              }
+                              placeholder="e.g., Color or Size"
+                              className="w-full rounded-lg border border-slate-200 bg-[#F7FBFE] px-2.5 py-2 text-xs font-bold text-[#091322]"
+                            />
+                          </div>
+                          <div className="col-span-7">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                              Options (comma-separated)
+                            </label>
+                            <input
+                              value={row.optionsText}
+                              onChange={(e) =>
+                                setEpVariants((prev) =>
+                                  prev.map((item) =>
+                                    item.uid === row.uid
+                                      ? { ...item, optionsText: e.target.value }
+                                      : item
+                                  )
+                                )
+                              }
+                              placeholder="e.g., Red, Black, White"
+                              className="w-full rounded-lg border border-slate-200 bg-[#F7FBFE] px-2.5 py-2 text-xs font-semibold text-[#091322]"
+                            />
+                          </div>
+                          <div className="col-span-1 flex justify-end">
+                            <button
+                              type="button"
+                              disabled={epVariants.length <= 1}
+                              onClick={() =>
+                                setEpVariants((prev) =>
+                                  prev.filter((item) => item.uid !== row.uid)
+                                )
+                              }
+                              className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 cursor-pointer"
+                              title="Remove variant group"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {chips.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {chips.map((c) => (
+                              <span
+                                key={c}
+                                className="px-2 py-0.5 rounded-md bg-[#EFF8FD] text-[#091322] text-[10px] font-bold"
+                              >
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -2251,26 +2396,143 @@ export default function SellerCenterPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Variant Label
-                  </label>
-                  <input
-                    value={newVariantName}
-                    onChange={(e) => setNewVariantName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  />
+              {/* Multi-Variant Groups Builder (Color, Size, Storage, etc.) */}
+              <div className="rounded-2xl border border-[#22A8E3]/25 bg-[#F7FBFE] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#091322]">
+                      Product Variants ({newVariants.length} group
+                      {newVariants.length === 1 ? "" : "s"})
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      Add multiple labels like <strong>Color</strong> +{" "}
+                      <strong>Size</strong> (e.g., Red, Black + 34, 35, 36)
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[
+                      { label: "Color", sample: "Red, Black, White" },
+                      { label: "Size", sample: "34, 35, 36, 37, 38" },
+                      { label: "Storage", sample: "128GB, 256GB, 512GB" },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          setNewVariants((prev) => [
+                            ...prev,
+                            {
+                              uid: `new-v-${Date.now()}-${preset.label}`,
+                              name: preset.label,
+                              optionsText: preset.sample,
+                            },
+                          ])
+                        }
+                        className="px-2 py-1 rounded-lg bg-white hover:bg-[#EFF8FD] border border-slate-200 text-[10px] font-extrabold text-[#0E89C2] cursor-pointer"
+                      >
+                        + {preset.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewVariants((prev) => [
+                          ...prev,
+                          {
+                            uid: `new-v-${Date.now()}`,
+                            name: "",
+                            optionsText: "",
+                          },
+                        ])
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[#091322] hover:bg-[#22A8E3] text-white text-[10px] font-extrabold cursor-pointer"
+                    >
+                      + Custom
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Options (comma-separated)
-                  </label>
-                  <input
-                    value={newVariantOpts}
-                    onChange={(e) => setNewVariantOpts(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  />
+
+                <div className="space-y-2.5">
+                  {newVariants.map((row, idx) => {
+                    const chips = row.optionsText
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    return (
+                      <div
+                        key={row.uid}
+                        className="rounded-xl bg-white border border-slate-200 p-2.5 space-y-2"
+                      >
+                        <div className="grid grid-cols-12 gap-2 items-end">
+                          <div className="col-span-4">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                              Label #{idx + 1}
+                            </label>
+                            <input
+                              value={row.name}
+                              onChange={(e) =>
+                                setNewVariants((prev) =>
+                                  prev.map((item) =>
+                                    item.uid === row.uid
+                                      ? { ...item, name: e.target.value }
+                                      : item
+                                  )
+                                )
+                              }
+                              placeholder="e.g., Color or Size"
+                              className="w-full rounded-lg border border-slate-200 bg-[#F7FBFE] px-2.5 py-2 text-xs font-bold text-[#091322]"
+                            />
+                          </div>
+                          <div className="col-span-7">
+                            <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                              Options (comma-separated)
+                            </label>
+                            <input
+                              value={row.optionsText}
+                              onChange={(e) =>
+                                setNewVariants((prev) =>
+                                  prev.map((item) =>
+                                    item.uid === row.uid
+                                      ? { ...item, optionsText: e.target.value }
+                                      : item
+                                  )
+                                )
+                              }
+                              placeholder="e.g., Red, Black, White"
+                              className="w-full rounded-lg border border-slate-200 bg-[#F7FBFE] px-2.5 py-2 text-xs font-semibold text-[#091322]"
+                            />
+                          </div>
+                          <div className="col-span-1 flex justify-end">
+                            <button
+                              type="button"
+                              disabled={newVariants.length <= 1}
+                              onClick={() =>
+                                setNewVariants((prev) =>
+                                  prev.filter((item) => item.uid !== row.uid)
+                                )
+                              }
+                              className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 cursor-pointer"
+                              title="Remove variant group"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {chips.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {chips.map((c) => (
+                              <span
+                                key={c}
+                                className="px-2 py-0.5 rounded-md bg-[#EFF8FD] text-[#091322] text-[10px] font-bold"
+                              >
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
