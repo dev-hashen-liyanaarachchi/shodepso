@@ -79,31 +79,40 @@ export function CartDrawer() {
           </button>
         </div>
 
-        {/* Free Shipping Live Meter */}
-        <div className="px-6 py-3.5 bg-[#EFF8FD] border-b border-[#22A8E3]/20">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#091322] mb-2">
-            <Truck className="w-4 h-4 text-[#22A8E3] shrink-0" />
-            {freeShippingRemaining > 0 ? (
-              <span>
-                Add{" "}
+        {/* Free Shipping Promo Meter (only when Admin enables platform promo) OR Live Courier Info */}
+        {settings.freeShippingEnabled ? (
+          <div className="px-6 py-3.5 bg-[#EFF8FD] border-b border-[#22A8E3]/20">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#091322] mb-2">
+              <Truck className="w-4 h-4 text-[#22A8E3] shrink-0" />
+              {freeShippingRemaining > 0 ? (
+                <span>
+                  Add{" "}
+                  <span className="text-[#0E89C2] font-extrabold">
+                    {formatLKR(freeShippingRemaining)}
+                  </span>{" "}
+                  more for FREE Islandwide Shipping!
+                </span>
+              ) : (
                 <span className="text-[#0E89C2] font-extrabold">
-                  {formatLKR(freeShippingRemaining)}
-                </span>{" "}
-                more for FREE Islandwide Shipping!
-              </span>
-            ) : (
-              <span className="text-[#0E89C2] font-extrabold">
-                Unlocked! You qualify for FREE Islandwide Shipping.
-              </span>
-            )}
+                  Unlocked! You qualify for FREE Islandwide Shipping.
+                </span>
+              )}
+            </div>
+            <div className="h-2 rounded-full bg-white overflow-hidden border border-[#22A8E3]/20">
+              <div
+                className="h-full shodepso-cyan-gradient rounded-full transition-all duration-500"
+                style={{ width: `${freeShippingProgress}%` }}
+              />
+            </div>
           </div>
-          <div className="h-2 rounded-full bg-white overflow-hidden border border-[#22A8E3]/20">
-            <div
-              className="h-full shodepso-cyan-gradient rounded-full transition-all duration-500"
-              style={{ width: `${freeShippingProgress}%` }}
-            />
+        ) : (
+          <div className="px-6 py-3 bg-[#EFF8FD] border-b border-[#22A8E3]/20 flex items-center gap-2 text-xs font-bold text-[#091322]">
+            <Truck className="w-4 h-4 text-[#22A8E3] shrink-0" />
+            <span>
+              Islandwide Courier • Calculated by District &amp; Package Weight
+            </span>
           </div>
-        </div>
+        )}
 
         {/* Grouped Vendor Packages */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
@@ -247,7 +256,9 @@ export function CartDrawer() {
             <div className="flex items-center justify-between text-xs text-slate-500">
               <span>Estimated Delivery</span>
               <span className="font-bold text-[#0E89C2]">
-                {freeShippingRemaining === 0 ? "FREE" : "Calculated at checkout"}
+                {settings.freeShippingEnabled && freeShippingRemaining === 0
+                  ? "FREE"
+                  : "By District & Weight"}
               </span>
             </div>
             <Link

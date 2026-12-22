@@ -61,6 +61,8 @@ export default function AdminPanelPage() {
     authLoading,
     currentUser,
     settings,
+    shippingZones,
+    updateShippingZone,
     vendors,
     products,
     orders,
@@ -149,9 +151,19 @@ export default function AdminPanelPage() {
   const [freeThreshold, setFreeThreshold] = useState(
     String(settings.freeShippingThreshold)
   );
+  const [freeShipEnabled, setFreeShipEnabled] = useState(
+    Boolean(settings.freeShippingEnabled ?? false)
+  );
+  const [extraKgFee, setExtraKgFee] = useState(
+    String(settings.extraKgFee ?? 150)
+  );
   const [defaultComm, setDefaultComm] = useState(
     String(settings.defaultCommissionRate)
   );
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
+  const [zoneBaseDraft, setZoneBaseDraft] = useState("");
+  const [zoneExtraDraft, setZoneExtraDraft] = useState("");
+  const [zoneEtaDraft, setZoneEtaDraft] = useState("");
   const [hero1, setHero1] = useState(settings.heroTitleLine1);
   const [hero2, setHero2] = useState(settings.heroTitleLine2);
   const [heroSub, setHeroSub] = useState(settings.heroSubtitle);
@@ -168,6 +180,8 @@ export default function AdminPanelPage() {
   useEffect(() => {
     setAnnouncement(settings.announcementText);
     setFreeThreshold(String(settings.freeShippingThreshold));
+    setFreeShipEnabled(Boolean(settings.freeShippingEnabled ?? false));
+    setExtraKgFee(String(settings.extraKgFee ?? 150));
     setDefaultComm(String(settings.defaultCommissionRate));
     setHero1(settings.heroTitleLine1);
     setHero2(settings.heroTitleLine2);
@@ -271,6 +285,8 @@ export default function AdminPanelPage() {
     await updatePlatformSettings({
       announcementText: announcement,
       freeShippingThreshold: Number(freeThreshold) || 5000,
+      freeShippingEnabled: freeShipEnabled,
+      extraKgFee: Math.max(0, Number(extraKgFee) || 150),
       defaultCommissionRate: Number(defaultComm) || 8,
       heroTitleLine1: hero1,
       heroTitleLine2: hero2,
@@ -1608,7 +1624,7 @@ export default function AdminPanelPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Free Shipping Threshold (LKR)
+                  Free Shipping Promo Threshold (LKR)
                 </label>
                 <input
                   type="number"
@@ -1616,6 +1632,30 @@ export default function AdminPanelPage() {
                   onChange={(e) => setFreeThreshold(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-bold"
                 />
+                <label className="mt-2 inline-flex items-center gap-2 text-[11px] font-bold text-[#091322] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={freeShipEnabled}
+                    onChange={(e) => setFreeShipEnabled(e.target.checked)}
+                    className="accent-[#22A8E3] w-4 h-4"
+                  />
+                  Enable Platform Auto-Free Shipping over threshold
+                </label>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Default Extra Weight Fee (LKR / kg)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={extraKgFee}
+                  onChange={(e) => setExtraKgFee(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-bold"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Applied for each additional 1 kg above 1 kg base parcel
+                </p>
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
@@ -1728,6 +1768,145 @@ export default function AdminPanelPage() {
               Save Changes to Supabase
             </button>
           </form>
+        )}
+
+        {/* LIVE 25 SRI LANKA DISTRICTS SHIPPING RATES MANAGER (Inside CMS tab) */}
+        {activeTab === "cms" && (
+          <div className="mt-6 rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100">
+              <h2 className="text-base font-extrabold text-[#091322]">
+                Islandwide District Shipping Rates ({shippingZones.length} Live
+                Zones)
+              </h2>
+              <p className="text-xs text-slate-500">
+                100% Live Supabase rates — First 1 kg uses Base Fee; each extra
+                kg adds Extra/kg rate.
+              </p>
+            </div>
+            {shippingZones.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Run <code>supabase/shipping_and_specs_migration.sql</code> in
+                Supabase SQL Editor to seed all 25 Sri Lanka districts.
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#F7FBFE] text-slate-500 uppercase text-[10px] font-extrabold border-b border-slate-100 sticky top-0 z-10">
+                    <tr>
+                      <th className="px-5 py-3">District</th>
+                      <th className="px-3 py-3">Zone</th>
+                      <th className="px-3 py-3 text-right">Base (1 kg)</th>
+                      <th className="px-3 py-3 text-right">Extra / kg</th>
+                      <th className="px-3 py-3">ETA</th>
+                      <th className="px-5 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {shippingZones.map((z) => {
+                      const isEditing = editingZoneId === z.id;
+                      return (
+                        <tr key={z.id} className="hover:bg-[#F9FCFE]">
+                          <td className="px-5 py-2.5 font-extrabold text-[#091322]">
+                            {z.district}
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-500">
+                            {z.zoneGroup}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-bold tabular-nums">
+                            {isEditing ? (
+                              <input
+                                type="number"
+                                value={zoneBaseDraft}
+                                onChange={(e) =>
+                                  setZoneBaseDraft(e.target.value)
+                                }
+                                className="w-20 rounded-lg border border-[#22A8E3] px-2 py-1 text-right text-xs font-bold"
+                              />
+                            ) : (
+                              formatLKR(z.baseFee)
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-bold text-[#0E89C2] tabular-nums">
+                            {isEditing ? (
+                              <input
+                                type="number"
+                                value={zoneExtraDraft}
+                                onChange={(e) =>
+                                  setZoneExtraDraft(e.target.value)
+                                }
+                                className="w-20 rounded-lg border border-[#22A8E3] px-2 py-1 text-right text-xs font-bold"
+                              />
+                            ) : (
+                              `+${formatLKR(z.extraPerKg)}`
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-600">
+                            {isEditing ? (
+                              <input
+                                value={zoneEtaDraft}
+                                onChange={(e) =>
+                                  setZoneEtaDraft(e.target.value)
+                                }
+                                className="w-28 rounded-lg border border-[#22A8E3] px-2 py-1 text-xs font-semibold"
+                              />
+                            ) : (
+                              z.eta
+                            )}
+                          </td>
+                          <td className="px-5 py-2.5 text-right">
+                            {isEditing ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const ok = await updateShippingZone(z.id, {
+                                      baseFee: Math.max(
+                                        0,
+                                        Number(zoneBaseDraft) || 0
+                                      ),
+                                      extraPerKg: Math.max(
+                                        0,
+                                        Number(zoneExtraDraft) || 0
+                                      ),
+                                      eta: zoneEtaDraft,
+                                    });
+                                    if (ok) setEditingZoneId(null);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg shodepso-cyan-gradient text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingZoneId(null)}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingZoneId(z.id);
+                                  setZoneBaseDraft(String(z.baseFee));
+                                  setZoneExtraDraft(String(z.extraPerKg));
+                                  setZoneEtaDraft(z.eta);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFF8FD] hover:bg-[#22A8E3] text-[#0E89C2] hover:text-white text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                <Pencil className="w-3 h-3" /> Edit
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         )}
 
         {/* ADMIN FORCE-CANCEL MODAL */}

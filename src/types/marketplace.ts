@@ -62,6 +62,18 @@ export interface ProductVariant {
 }
 
 export type ProductStatus = "active" | "pending" | "rejected";
+export type ProductShippingType = "standard" | "free" | "flat" | "digital";
+
+export interface ShippingZone {
+  id: string;
+  district: string;
+  zoneGroup: string;
+  baseFee: number;
+  extraPerKg: number;
+  eta: string;
+  active: boolean;
+  sortOrder: number;
+}
 
 export interface Product {
   id: string;
@@ -85,6 +97,10 @@ export interface Product {
   isStageSpotlight?: boolean;
   flashClaimedPercent?: number;
   freeShipping?: boolean;
+  shippingType?: ProductShippingType;
+  weightKg?: number;
+  customShippingFee?: number;
+  condition?: string;
   warranty?: string;
   sku: string;
   status: ProductStatus;
@@ -347,6 +363,8 @@ export type LiveStageMode = "spotlight" | "flash" | "bestsellers" | "newest";
 export interface PlatformSettings {
   announcementText: string;
   freeShippingThreshold: number;
+  freeShippingEnabled?: boolean;
+  extraKgFee?: number;
   defaultCommissionRate: number;
   heroTitleLine1: string;
   heroTitleLine2: string;

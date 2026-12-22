@@ -37,13 +37,24 @@ import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
 import { SellerOverviewDashboard } from "@/components/dashboard/SellerOverviewDashboard";
 import { SellerFinanceDashboard } from "@/components/finance/SellerFinanceDashboard";
+import { RichOverviewEditor } from "@/components/product/RichOverviewEditor";
+import {
+  SpecsBuilder,
+  specRowsToRecord,
+  specsRecordToRows,
+  type SpecRow,
+} from "@/components/product/SpecsBuilder";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import {
   useMarketplace,
   type EditableProductImage,
 } from "@/context/MarketplaceContext";
-import { OrderItemStatus, Product } from "@/types/marketplace";
+import {
+  OrderItemStatus,
+  Product,
+  ProductShippingType,
+} from "@/types/marketplace";
 import { resolveMediaUrl } from "@/lib/r2";
 import { calcDiscountPercent, cn, formatLKR } from "@/lib/utils";
 
@@ -128,6 +139,11 @@ export default function SellerCenterPage() {
   >([{ uid: "ep-v-0", name: "Color", optionsText: "Standard" }]);
   const [epWarranty, setEpWarranty] = useState("");
   const [epFlash, setEpFlash] = useState(false);
+  const [epShipType, setEpShipType] = useState<ProductShippingType>("standard");
+  const [epWeight, setEpWeight] = useState("0.5");
+  const [epCustomFee, setEpCustomFee] = useState("0");
+  const [epCondition, setEpCondition] = useState("Brand New");
+  const [epSpecs, setEpSpecs] = useState<SpecRow[]>([]);
   const [epOrderedImages, setEpOrderedImages] = useState<
     (EditableProductImage & { previewUrl: string; uid: string })[]
   >([]);
@@ -193,6 +209,11 @@ export default function SellerCenterPage() {
   >([{ uid: "new-v-0", name: "Color", optionsText: "Standard" }]);
   const [newWarranty, setNewWarranty] = useState("1 Year Seller Warranty");
   const [newFlash, setNewFlash] = useState(false);
+  const [newShipType, setNewShipType] = useState<ProductShippingType>("standard");
+  const [newWeight, setNewWeight] = useState("0.5");
+  const [newCustomFee, setNewCustomFee] = useState("0");
+  const [newCondition, setNewCondition] = useState("Brand New");
+  const [newSpecs, setNewSpecs] = useState<SpecRow[]>([]);
 
   // Store Settings State
   const [editStoreName, setEditStoreName] = useState("");
@@ -310,6 +331,13 @@ export default function SellerCenterPage() {
     );
     setEpWarranty(product.warranty || "1 Year Seller Warranty");
     setEpFlash(Boolean(product.isFlashDeal));
+    setEpShipType(
+      product.shippingType || (product.freeShipping ? "free" : "standard")
+    );
+    setEpWeight(String(product.weightKg ?? 0.5));
+    setEpCustomFee(String(product.customShippingFee ?? 0));
+    setEpCondition(product.condition || "Brand New");
+    setEpSpecs(specsRecordToRows(product.specs));
     setEpOrderedImages(
       (product.imageKeys || []).map((key, idx) => ({
         type: "existing" as const,
@@ -396,6 +424,11 @@ export default function SellerCenterPage() {
       removedImageKeys: epRemovedKeys,
       warranty: epWarranty,
       isFlashDeal: epFlash,
+      shippingType: epShipType,
+      weightKg: Math.max(0.1, Number(epWeight) || 0.5),
+      customShippingFee: Math.max(0, Number(epCustomFee) || 0),
+      condition: epCondition,
+      specs: specRowsToRecord(epSpecs),
       variants: parsedEditVariants,
     });
     setEditSaving(false);
@@ -479,6 +512,11 @@ export default function SellerCenterPage() {
       imageFiles: newImages.map((i) => i.file),
       warranty: newWarranty,
       isFlashDeal: newFlash,
+      shippingType: newShipType,
+      weightKg: Math.max(0.1, Number(newWeight) || 0.5),
+      customShippingFee: Math.max(0, Number(newCustomFee) || 0),
+      condition: newCondition,
+      specs: specRowsToRecord(newSpecs),
       variants: parsedNewVariants,
     });
     setPublishing(false);
@@ -489,6 +527,11 @@ export default function SellerCenterPage() {
       setNewShortDesc("");
       setNewDesc("");
       setNewImages([]);
+      setNewShipType("standard");
+      setNewWeight("0.5");
+      setNewCustomFee("0");
+      setNewCondition("Brand New");
+      setNewSpecs([]);
       setNewVariants([{ uid: `new-v-${Date.now()}`, name: "Color", optionsText: "Standard" }]);
       setAddModalOpen(false);
       setActiveTab("products");
@@ -2299,6 +2342,74 @@ export default function SellerCenterPage() {
                 </div>
               </div>
 
+              {/* Delivery Mode & Package Weight (Daraz Standard) */}
+              <div className="rounded-2xl bg-[#F7FBFE] border border-[#22A8E3]/25 p-3.5 space-y-3">
+                <p className="text-xs font-extrabold text-[#091322] inline-flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                  Delivery &amp; Courier Configuration
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      Shipping Mode
+                    </label>
+                    <select
+                      value={epShipType}
+                      onChange={(e) =>
+                        setEpShipType(e.target.value as ProductShippingType)
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
+                    >
+                      <option value="standard">
+                        Standard Courier (District + Weight)
+                      </option>
+                      <option value="free">
+                        Free Shipping (Seller Sponsored)
+                      </option>
+                      <option value="flat">
+                        Custom Flat Delivery Fee (Heavy / Special)
+                      </option>
+                      <option value="digital">
+                        Digital / Service (Rs. 0 — No Courier)
+                      </option>
+                    </select>
+                  </div>
+
+                  {epShipType === "standard" && (
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Package Weight (kg)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0.1}
+                        value={epWeight}
+                        onChange={(e) => setEpWeight(e.target.value)}
+                        placeholder="0.5"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  )}
+
+                  {epShipType === "flat" && (
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Flat Delivery Fee (LKR)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={epCustomFee}
+                        onChange={(e) => setEpCustomFee(e.target.value)}
+                        placeholder="1500"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
                   Warranty
@@ -2324,15 +2435,20 @@ export default function SellerCenterPage() {
 
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Full Description
+                  Product Overview (Rich Formatting + Live Preview)
                 </label>
-                <textarea
-                  rows={2}
+                <RichOverviewEditor
                   value={epDesc}
-                  onChange={(e) => setEpDesc(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  onChange={setEpDesc}
                 />
               </div>
+
+              <SpecsBuilder
+                condition={epCondition}
+                onConditionChange={setEpCondition}
+                rows={epSpecs}
+                onChange={setEpSpecs}
+              />
 
               <label className="flex items-center gap-2 text-xs font-bold text-[#091322] cursor-pointer">
                 <input
@@ -2771,6 +2887,74 @@ export default function SellerCenterPage() {
                 </div>
               </div>
 
+              {/* Delivery Mode & Package Weight (Daraz Standard) */}
+              <div className="rounded-2xl bg-[#F7FBFE] border border-[#22A8E3]/25 p-3.5 space-y-3">
+                <p className="text-xs font-extrabold text-[#091322] inline-flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                  Delivery &amp; Courier Configuration
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      Shipping Mode
+                    </label>
+                    <select
+                      value={newShipType}
+                      onChange={(e) =>
+                        setNewShipType(e.target.value as ProductShippingType)
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
+                    >
+                      <option value="standard">
+                        Standard Courier (District + Weight)
+                      </option>
+                      <option value="free">
+                        Free Shipping (Seller Sponsored)
+                      </option>
+                      <option value="flat">
+                        Custom Flat Delivery Fee (Heavy / Special)
+                      </option>
+                      <option value="digital">
+                        Digital / Service (Rs. 0 — No Courier)
+                      </option>
+                    </select>
+                  </div>
+
+                  {newShipType === "standard" && (
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Package Weight (kg)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0.1}
+                        value={newWeight}
+                        onChange={(e) => setNewWeight(e.target.value)}
+                        placeholder="0.5"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  )}
+
+                  {newShipType === "flat" && (
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Flat Delivery Fee (LKR)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={newCustomFee}
+                        onChange={(e) => setNewCustomFee(e.target.value)}
+                        placeholder="1500"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
                   Warranty
@@ -2797,15 +2981,20 @@ export default function SellerCenterPage() {
 
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Full Description
+                  Product Overview (Rich Formatting + Live Preview)
                 </label>
-                <textarea
-                  rows={2}
+                <RichOverviewEditor
                   value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
+                  onChange={setNewDesc}
                 />
               </div>
+
+              <SpecsBuilder
+                condition={newCondition}
+                onConditionChange={setNewCondition}
+                rows={newSpecs}
+                onChange={setNewSpecs}
+              />
 
               <label className="flex items-center gap-2 text-xs font-bold text-[#091322] cursor-pointer">
                 <input

@@ -19,7 +19,11 @@ import {
 import { StoreShell } from "@/components/layout/StoreShell";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { Order, PaymentMethod } from "@/types/marketplace";
-import { cn, formatLKR, SRI_LANKA_DISTRICTS } from "@/lib/utils";
+import {
+  calculateMultiVendorCartShipping,
+  getActiveShippingZones,
+} from "@/lib/shipping";
+import { cn, formatLKR } from "@/lib/utils";
 
 export default function CheckoutPage() {
   const {
@@ -28,6 +32,9 @@ export default function CheckoutPage() {
     cartSubtotal,
     currentUser,
     settings,
+    shippingZones,
+    products,
+    vendors,
     getProductById,
     getVendorById,
     placeOrder,
@@ -65,11 +72,16 @@ export default function CheckoutPage() {
     }
   }, [currentUser]);
 
-  const districtInfo =
-    SRI_LANKA_DISTRICTS.find((d) => d.name === district) ||
-    SRI_LANKA_DISTRICTS[0];
-  const qualifiesFree = cartSubtotal >= settings.freeShippingThreshold;
-  const shippingFee = cart.length === 0 || qualifiesFree ? 0 : districtInfo.fee;
+  const activeZones = getActiveShippingZones(shippingZones);
+  const shippingSummary = calculateMultiVendorCartShipping({
+    cart,
+    products,
+    vendors,
+    district,
+    zones: shippingZones,
+    settings,
+  });
+  const shippingFee = shippingSummary.totalShipping;
   const grandTotal = cartSubtotal + shippingFee;
 
   const groupedByVendor = cart.reduce<Record<string, typeof cart>>(
@@ -313,16 +325,16 @@ export default function CheckoutPage() {
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-600 block mb-1">
-                      District (ETA: {districtInfo.eta})
+                      District (ETA: {shippingSummary.zone.eta})
                     </label>
                     <select
                       value={district}
                       onChange={(e) => setDistrict(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
                     >
-                      {SRI_LANKA_DISTRICTS.map((d) => (
-                        <option key={d.name} value={d.name}>
-                          {d.name} ({d.eta})
+                      {activeZones.map((z) => (
+                        <option key={z.district} value={z.district}>
+                          {z.district} — Base {formatLKR(z.baseFee)} ({z.eta})
                         </option>
                       ))}
                     </select>
@@ -446,21 +458,28 @@ export default function CheckoutPage() {
                   {Object.entries(groupedByVendor).map(
                     ([vendorId, items], idx) => {
                       const vendor = getVendorById(vendorId);
+                      const parcel = shippingSummary.perStore.find(
+                        (p) => p.vendorId === vendorId
+                      );
                       return (
                         <div
                           key={vendorId}
                           className="rounded-2xl border border-slate-200 overflow-hidden"
                         >
-                          <div className="px-3.5 py-2 bg-[#F7FBFE] border-b border-slate-100 flex items-center justify-between text-xs">
-                            <span className="font-bold text-[#091322] inline-flex items-center gap-1">
-                              <Package className="w-3.5 h-3.5 text-[#22A8E3]" />
+                          <div className="px-3.5 py-2 bg-[#F7FBFE] border-b border-slate-100 flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-[#091322] inline-flex items-center gap-1 truncate">
+                              <Package className="w-3.5 h-3.5 text-[#22A8E3] shrink-0" />
                               Pkg {idx + 1}: {vendor?.storeName}
                               {vendor?.verified && (
-                                <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                                <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3] shrink-0" />
                               )}
                             </span>
-                            <span className="text-[10px] text-slate-500">
-                              {districtInfo.eta}
+                            <span className="text-[10px] font-extrabold text-[#0E89C2] whitespace-nowrap">
+                              {parcel
+                                ? parcel.shippingFee === 0
+                                  ? `${parcel.modeLabel} • FREE`
+                                  : `${parcel.modeLabel} • ${formatLKR(parcel.shippingFee)}`
+                                : shippingSummary.zone.eta}
                             </span>
                           </div>
                           <div className="divide-y divide-slate-100">

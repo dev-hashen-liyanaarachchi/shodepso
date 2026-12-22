@@ -30,11 +30,13 @@ import {
   PlatformSettings,
   Product,
   ProductReview,
+  ProductShippingType,
   ProductStatus,
   ReturnRequest,
   ReturnRequestStatus,
   ReturnStockCondition,
   SavedAddress,
+  ShippingZone,
   UserProfile,
   Vendor,
   VendorStatus,
@@ -47,6 +49,8 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   announcementText:
     "Free Shipping for Orders Over Rs. 5,000 • Islandwide Express Delivery",
   freeShippingThreshold: 5000,
+  freeShippingEnabled: false,
+  extraKgFee: 150,
   defaultCommissionRate: 8,
   heroTitleLine1: "Shop Smarter",
   heroTitleLine2: "Live Better",
@@ -91,6 +95,11 @@ interface NewProductInput {
   fallbackImageUrl?: string;
   warranty?: string;
   isFlashDeal?: boolean;
+  shippingType?: ProductShippingType;
+  weightKg?: number;
+  customShippingFee?: number;
+  condition?: string;
+  specs?: Record<string, string>;
   variants?: { name: string; options: string[] }[];
   variantName?: string;
   variantOptions?: string;
@@ -113,6 +122,11 @@ export interface EditProductInput {
   removedImageKeys: string[];
   warranty?: string;
   isFlashDeal?: boolean;
+  shippingType?: ProductShippingType;
+  weightKg?: number;
+  customShippingFee?: number;
+  condition?: string;
+  specs?: Record<string, string>;
   variants?: { name: string; options: string[] }[];
   variantName?: string;
   variantOptions?: string;
@@ -148,6 +162,11 @@ interface MarketplaceContextValue {
 
   // 100% Live Supabase Entities (ZERO localStorage)
   settings: PlatformSettings;
+  shippingZones: ShippingZone[];
+  updateShippingZone: (
+    zoneId: string,
+    updates: Partial<Pick<ShippingZone, "baseFee" | "extraPerKg" | "eta" | "active">>
+  ) => Promise<boolean>;
   categories: Category[];
   vendors: Vendor[];
   products: Product[];
@@ -418,7 +437,16 @@ function mapProduct(row: any): Product {
       row.flash_claimed_percent !== undefined
         ? Number(row.flash_claimed_percent)
         : undefined,
-    freeShipping: Boolean(row.free_shipping),
+    freeShipping: Boolean(row.free_shipping) || row.shipping_type === "free",
+    shippingType:
+      (row.shipping_type as ProductShippingType) ||
+      (row.free_shipping ? "free" : "standard"),
+    weightKg:
+      row.weight_kg !== null && row.weight_kg !== undefined
+        ? Number(row.weight_kg)
+        : 0.5,
+    customShippingFee: Number(row.custom_shipping_fee ?? 0),
+    condition: row.condition || (row.specs && row.specs.Condition) || "Brand New",
     warranty: row.warranty || "1 Year Seller Warranty",
     sku: row.sku || "",
     status: row.status,
@@ -499,6 +527,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_SETTINGS);
+  const [shippingZones, setShippingZones] = useState<ShippingZone[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -646,6 +675,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
       const [
         settingsRes,
+        zonesRes,
         categoriesRes,
         vendorsRes,
         productsRes,
@@ -662,6 +692,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           .select("*")
           .eq("id", 1)
           .maybeSingle(),
+        supabase
+          .from("shipping_zones")
+          .select("*")
+          .order("sort_order", { ascending: true }),
         supabase
           .from("categories")
           .select("*")
@@ -722,6 +756,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setSettings({
           announcementText: s.announcement_text,
           freeShippingThreshold: Number(s.free_shipping_threshold ?? 5000),
+          freeShippingEnabled: Boolean(s.free_shipping_enabled ?? false),
+          extraKgFee: Number(s.extra_kg_fee ?? 150),
           defaultCommissionRate: Number(s.default_commission_rate ?? 8),
           heroTitleLine1: s.hero_title_line_1,
           heroTitleLine2: s.hero_title_line_2,
@@ -733,6 +769,21 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           escrowHoldDays: Number(s.escrow_hold_days ?? 7),
           returnCommissionShare: Number(s.return_commission_share ?? 50),
         });
+      }
+
+      if (!zonesRes.error && zonesRes.data) {
+        setShippingZones(
+          zonesRes.data.map((z: Record<string, unknown>) => ({
+            id: String(z.id),
+            district: String(z.district),
+            zoneGroup: String(z.zone_group || "Outstation"),
+            baseFee: Number(z.base_fee ?? 450),
+            extraPerKg: Number(z.extra_per_kg ?? 150),
+            eta: String(z.eta || "2–3 Days"),
+            active: z.active !== false,
+            sortOrder: Number(z.sort_order ?? 50),
+          }))
+        );
       }
 
       if (categoriesRes.data) {
@@ -2912,6 +2963,27 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         ? normalizedVariants
         : [{ name: "Option", options: ["Standard"] }];
 
+    const shipType: ProductShippingType = input.shippingType || "standard";
+    const weightKg = Math.max(0.1, Number(input.weightKg ?? 0.5));
+    const customShippingFee =
+      shipType === "flat" ? Math.max(0, Number(input.customShippingFee ?? 0)) : 0;
+    const itemCondition = input.condition?.trim() || "Brand New";
+    const cleanedSpecs: Record<string, string> = {
+      Condition: itemCondition,
+      Warranty: input.warranty || "1 Year Seller Warranty",
+      Dispatch:
+        shipType === "digital"
+          ? "Instant Digital / Online Delivery"
+          : "Islandwide Express Courier",
+    };
+    if (input.specs) {
+      for (const [k, v] of Object.entries(input.specs)) {
+        const ck = k.trim();
+        const cv = String(v || "").trim();
+        if (ck && cv) cleanedSpecs[ck] = cv;
+      }
+    }
+
     const { data: inserted, error } = await supabase
       .from("products")
       .insert({
@@ -2935,16 +3007,16 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         badge: input.isFlashDeal ? "Flash Deal" : "New",
         is_flash_deal: Boolean(input.isFlashDeal),
         flash_claimed_percent: input.isFlashDeal ? 10 : 0,
-        free_shipping: input.price >= settings.freeShippingThreshold,
+        free_shipping: shipType === "free",
+        shipping_type: shipType,
+        weight_kg: shipType === "digital" ? 0 : weightKg,
+        custom_shipping_fee: customShippingFee,
+        condition: itemCondition,
         warranty: input.warranty || "1 Year Seller Warranty",
         sku: `SHD-${productId.slice(0, 6).toUpperCase()}`,
         status: "active",
         variants: finalVariants,
-        specs: {
-          Condition: "Brand New",
-          Warranty: input.warranty || "1 Year Seller Warranty",
-          Dispatch: "Islandwide Express (1–3 Days)",
-        },
+        specs: cleanedSpecs,
       })
       .select("*")
       .single();
@@ -3008,6 +3080,29 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         ? normalizedVariants
         : [{ name: "Option", options: ["Standard"] }];
 
+    const editShipType: ProductShippingType = input.shippingType || "standard";
+    const editWeightKg = Math.max(0.1, Number(input.weightKg ?? 0.5));
+    const editCustomFee =
+      editShipType === "flat"
+        ? Math.max(0, Number(input.customShippingFee ?? 0))
+        : 0;
+    const editCondition = input.condition?.trim() || "Brand New";
+    const editCleanedSpecs: Record<string, string> = {
+      Condition: editCondition,
+      Warranty: input.warranty || "1 Year Seller Warranty",
+      Dispatch:
+        editShipType === "digital"
+          ? "Instant Digital / Online Delivery"
+          : "Islandwide Express Courier",
+    };
+    if (input.specs) {
+      for (const [k, v] of Object.entries(input.specs)) {
+        const ck = k.trim();
+        const cv = String(v || "").trim();
+        if (ck && cv) editCleanedSpecs[ck] = cv;
+      }
+    }
+
     const { error } = await supabase
       .from("products")
       .update({
@@ -3027,9 +3122,14 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         images: finalImageKeys,
         badge: input.isFlashDeal ? "Flash Deal" : "Verified",
         is_flash_deal: Boolean(input.isFlashDeal),
-        free_shipping: input.price >= settings.freeShippingThreshold,
+        free_shipping: editShipType === "free",
+        shipping_type: editShipType,
+        weight_kg: editShipType === "digital" ? 0 : editWeightKg,
+        custom_shipping_fee: editCustomFee,
+        condition: editCondition,
         warranty: input.warranty || "1 Year Seller Warranty",
         variants: finalVariants,
+        specs: editCleanedSpecs,
         updated_at: new Date().toISOString(),
       })
       .eq("id", input.productId);
@@ -3521,6 +3621,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       payload.announcement_text = updates.announcementText;
     if (updates.freeShippingThreshold !== undefined)
       payload.free_shipping_threshold = updates.freeShippingThreshold;
+    if (updates.freeShippingEnabled !== undefined)
+      payload.free_shipping_enabled = updates.freeShippingEnabled;
+    if (updates.extraKgFee !== undefined)
+      payload.extra_kg_fee = updates.extraKgFee;
     if (updates.defaultCommissionRate !== undefined)
       payload.default_commission_rate = updates.defaultCommissionRate;
     if (updates.heroTitleLine1 !== undefined)
@@ -3549,6 +3653,37 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     notify("Live storefront settings updated in Supabase!", "success");
   };
 
+  const updateShippingZone = async (
+    zoneId: string,
+    updates: Partial<
+      Pick<ShippingZone, "baseFee" | "extraPerKg" | "eta" | "active">
+    >
+  ): Promise<boolean> => {
+    if (currentUser?.role !== "admin") return false;
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (updates.baseFee !== undefined) payload.base_fee = updates.baseFee;
+    if (updates.extraPerKg !== undefined)
+      payload.extra_per_kg = updates.extraPerKg;
+    if (updates.eta !== undefined) payload.eta = updates.eta.trim();
+    if (updates.active !== undefined) payload.active = updates.active;
+
+    const { error } = await supabase
+      .from("shipping_zones")
+      .update(payload)
+      .eq("id", zoneId);
+    if (error) {
+      notify(error.message, "warning");
+      return false;
+    }
+    setShippingZones((prev) =>
+      prev.map((z) => (z.id === zoneId ? { ...z, ...updates } : z))
+    );
+    notify("Shipping zone rate updated live!", "success");
+    return true;
+  };
+
   return (
     <MarketplaceContext.Provider
       value={{
@@ -3563,6 +3698,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         signOut,
         updateAccountProfile,
         settings,
+        shippingZones,
+        updateShippingZone,
         categories,
         vendors,
         products,

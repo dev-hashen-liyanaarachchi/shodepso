@@ -19,14 +19,14 @@ import {
   Truck,
 } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
+import { ProductOverviewRenderer } from "@/components/product/ProductOverviewRenderer";
 import { ProductCard } from "@/components/store/ProductCard";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import {
-  calcDiscountPercent,
-  cn,
-  formatLKR,
-  SRI_LANKA_DISTRICTS,
-} from "@/lib/utils";
+  calculateProductShipping,
+  getActiveShippingZones,
+} from "@/lib/shipping";
+import { calcDiscountPercent, cn, formatLKR } from "@/lib/utils";
 
 export default function ProductDetailPage() {
   const params = useParams<{ slug: string }>();
@@ -36,6 +36,7 @@ export default function ProductDetailPage() {
     products,
     reviews,
     settings,
+    shippingZones,
     getVendorById,
     addToCart,
     setCartOpen,
@@ -101,9 +102,14 @@ export default function ProductDetailPage() {
 
   const discount = calcDiscountPercent(product.price, product.compareAtPrice);
   const variantLabel = Object.values(selectedOptions).join(" / ") || "Standard";
-  const districtInfo =
-    SRI_LANKA_DISTRICTS.find((d) => d.name === district) || SRI_LANKA_DISTRICTS[0];
-  const qualifiesFree = product.price * qty >= settings.freeShippingThreshold;
+  const activeZones = getActiveShippingZones(shippingZones);
+  const shippingEst = calculateProductShipping({
+    product,
+    qty,
+    district,
+    zones: shippingZones,
+    settings,
+  });
 
   const canReview = Boolean(
     currentUser &&
@@ -329,37 +335,54 @@ export default function ProductDetailPage() {
 
           {/* Right Vendor Trust & Delivery Estimator Column (3 cols) */}
           <div className="lg:col-span-3 space-y-4">
-            {/* Delivery Estimator */}
+            {/* Delivery Estimator (Live 25 Districts + Weight + Seller Mode) */}
             <div className="rounded-3xl bg-[#F7FBFE] border border-[#22A8E3]/20 p-4 space-y-3">
-              <p className="text-xs font-extrabold text-[#091322] flex items-center gap-1.5">
-                <Truck className="w-4 h-4 text-[#22A8E3]" />
-                Islandwide Delivery
-              </p>
-              <div className="relative">
-                <MapPin className="w-3.5 h-3.5 text-[#22A8E3] absolute left-3 top-1/2 -translate-y-1/2" />
-                <select
-                  value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                  className="w-full rounded-xl bg-white border border-slate-200 pl-8 pr-3 py-2 text-xs font-semibold text-[#091322]"
-                >
-                  {SRI_LANKA_DISTRICTS.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-[#091322] flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-[#22A8E3]" />
+                  Islandwide Delivery
+                </p>
+                <span className="px-2 py-0.5 rounded-full bg-white border border-[#22A8E3]/25 text-[10px] font-extrabold text-[#0E89C2]">
+                  {shippingEst.modeLabel}
+                </span>
               </div>
-              <div className="text-xs space-y-1">
+              {!shippingEst.isDigital && (
+                <div className="relative">
+                  <MapPin className="w-3.5 h-3.5 text-[#22A8E3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={district}
+                    onChange={(e) => setDistrict(e.target.value)}
+                    className="w-full rounded-xl bg-white border border-slate-200 pl-8 pr-3 py-2 text-xs font-semibold text-[#091322]"
+                  >
+                    {activeZones.map((z) => (
+                      <option key={z.district} value={z.district}>
+                        {z.district} ({z.eta})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className="text-xs space-y-1.5">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Estimated ETA:</span>
-                  <span className="font-bold text-[#091322]">{districtInfo.eta}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Shipping Fee:</span>
-                  <span className="font-extrabold text-[#0E89C2]">
-                    {qualifiesFree ? "FREE" : formatLKR(districtInfo.fee)}
+                  <span className="font-bold text-[#091322]">
+                    {shippingEst.eta}
                   </span>
                 </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Delivery Fee:</span>
+                  <span
+                    className={cn(
+                      "font-extrabold tabular-nums",
+                      shippingEst.isFree ? "text-emerald-600" : "text-[#0E89C2]"
+                    )}
+                  >
+                    {shippingEst.isFree ? "FREE" : formatLKR(shippingEst.fee)}
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  {shippingEst.detailText}
+                </p>
               </div>
               <div className="pt-2 border-t border-slate-200/70 text-[11px] text-slate-600 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#22A8E3] shrink-0" />
@@ -456,26 +479,39 @@ export default function ProductDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mt-8">
           <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 space-y-6">
             <div>
-              <h2 className="text-lg font-extrabold text-[#091322] mb-2">
-                Product Overview
-              </h2>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                {product.description}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
+                <h2 className="text-lg font-extrabold text-[#091322]">
+                  Product Overview
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
+                  {product.condition || "Brand New"}
+                </span>
+              </div>
+              <ProductOverviewRenderer content={product.description} />
             </div>
 
             <div>
-              <h3 className="text-sm font-extrabold text-[#091322] mb-3">
+              <h3 className="text-sm font-extrabold text-[#091322] mb-3 flex items-center gap-2">
+                <span className="w-1 h-4 rounded-full bg-[#22A8E3]" />
                 Technical Specifications
               </h3>
-              <div className="rounded-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100">
-                {Object.entries(product.specs).map(([key, value]) => (
+              <div className="rounded-2xl border border-slate-200 overflow-hidden grid grid-cols-1 sm:grid-cols-2 bg-slate-100 gap-px">
+                {Object.entries({
+                  Condition: product.condition || "Brand New",
+                  Warranty: product.warranty || "1 Year Seller Warranty",
+                  ...(!shippingEst.isDigital
+                    ? { "Package Weight": `${product.weightKg ?? 0.5} kg` }
+                    : {}),
+                  ...product.specs,
+                }).map(([key, value]) => (
                   <div
                     key={key}
-                    className="grid grid-cols-3 px-4 py-3 text-xs odd:bg-[#F9FCFE]"
+                    className="bg-white px-4 py-3 flex flex-col gap-0.5"
                   >
-                    <span className="font-bold text-slate-500">{key}</span>
-                    <span className="col-span-2 font-semibold text-[#091322]">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {key}
+                    </span>
+                    <span className="text-xs font-bold text-[#091322]">
                       {value}
                     </span>
                   </div>
