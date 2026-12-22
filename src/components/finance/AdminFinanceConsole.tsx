@@ -58,6 +58,7 @@ type FinanceSubTab =
   | "charts"
   | "approvals"
   | "stores"
+  | "escrow"
   | "products"
   | "payouts"
   | "ledger";
@@ -101,6 +102,7 @@ export function AdminFinanceConsole() {
     useState<ApprovalQueueTab>("bank_pending");
   const [productSearch, setProductSearch] = useState("");
   const [productsPage, setProductsPage] = useState(1);
+  const [escrowPage, setEscrowPage] = useState(1);
   const [payoutsPage, setPayoutsPage] = useState(1);
   const [ledgerPage, setLedgerPage] = useState(1);
   const PAGE_SIZE = 8;
@@ -212,6 +214,14 @@ export function AdminFinanceConsole() {
       (s, st) => s + st.inEscrowBalance,
       0
     );
+    const inTransitTotal = storeSummaries.reduce(
+      (s, st) => s + st.inTransitBalance,
+      0
+    );
+    const returnFrozenTotal = storeSummaries.reduce(
+      (s, st) => s + st.returnFrozenBalance,
+      0
+    );
     const availablePayable = storeSummaries.reduce(
       (s, st) => s + st.availableToWithdraw,
       0
@@ -231,10 +241,29 @@ export function AdminFinanceConsole() {
       awaitingBank,
       unitsSold,
       inEscrowTotal,
+      inTransitTotal,
+      returnFrozenTotal,
       availablePayable,
       pendingPayoutReqTotal,
     };
   }, [filteredEvaluations, storeSummaries]);
+
+  const escrowAuditItems = useMemo(() => {
+    return allEvaluations
+      .filter((e) => {
+        if (e.isCancelled) return false;
+        if (storeFilter !== "all" && e.item.vendorId !== storeFilter)
+          return false;
+        if (methodFilter !== "all" && e.order.paymentMethod !== methodFilter)
+          return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.order.createdAt).getTime() -
+          new Date(a.order.createdAt).getTime()
+      );
+  }, [allEvaluations, storeFilter, methodFilter]);
 
   // Payment Approvals Queues (scoped by store filter only — always show pending items regardless of date preset so Admin never misses a pending slip or COD!)
   const scopedOrders = useMemo(() => {
@@ -620,7 +649,20 @@ export function AdminFinanceConsole() {
             {formatLKR(kpis.inEscrowTotal)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
-            Held {holdDays} days post-delivery for customer return protection
+            In Transit:{" "}
+            <strong className="text-[#0E89C2]">
+              {formatLKR(kpis.inTransitTotal)}
+            </strong>{" "}
+            • Return Frozen:{" "}
+            <strong
+              className={
+                kpis.returnFrozenTotal > 0
+                  ? "text-rose-600"
+                  : "text-slate-600"
+              }
+            >
+              {formatLKR(kpis.returnFrozenTotal)}
+            </strong>
           </p>
         </div>
 
@@ -677,6 +719,13 @@ export function AdminFinanceConsole() {
               totalActionableApprovals,
             ],
             ["stores", `Store-Wise Finance (${storeSummaries.length})`, undefined],
+            [
+              "escrow",
+              `Order Escrow Breakdown (${escrowAuditItems.length})`,
+              escrowAuditItems.filter(
+                (e) => e.settlementState === "return_frozen"
+              ).length || undefined,
+            ],
             ["products", `Product Commissions (${productRows.length})`, undefined],
             [
               "payouts",
@@ -1163,11 +1212,12 @@ export function AdminFinanceConsole() {
                 <tr>
                   <th className="px-5 py-3.5">Store</th>
                   <th className="px-3 py-3.5 text-right">Gross Collected</th>
-                  <th className="px-3 py-3.5 text-right">Pending COD/Bank</th>
                   <th className="px-3 py-3.5 text-right">Sales Comm</th>
                   <th className="px-3 py-3.5 text-right">Return 5% Fee</th>
                   <th className="px-3 py-3.5 text-right">Refunds</th>
-                  <th className="px-3 py-3.5 text-right">Net Profit</th>
+                  <th className="px-3 py-3.5 text-right">Seller Net</th>
+                  <th className="px-3 py-3.5 text-right">In Transit</th>
+                  <th className="px-3 py-3.5 text-right">Return Frozen</th>
                   <th className="px-3 py-3.5 text-right">{holdDays}d Escrow</th>
                   <th className="px-3 py-3.5 text-right">Available</th>
                   <th className="px-5 py-3.5 text-right">Paid Out</th>
@@ -1179,7 +1229,8 @@ export function AdminFinanceConsole() {
                     key={st.vendorId}
                     onClick={() => {
                       setStoreFilter(st.vendorId);
-                      setSubTab("products");
+                      setSubTab("escrow");
+                      setEscrowPage(1);
                     }}
                     className="hover:bg-[#F7FBFE] cursor-pointer transition-colors"
                   >
@@ -1199,9 +1250,6 @@ export function AdminFinanceConsole() {
                     <td className="px-3 py-3.5 text-right font-extrabold text-[#091322] tabular-nums">
                       {formatLKR(st.grossCollectedRevenue)}
                     </td>
-                    <td className="px-3 py-3.5 text-right font-bold text-amber-700 tabular-nums">
-                      {formatLKR(st.pendingCodRevenue + st.awaitingBankRevenue)}
-                    </td>
                     <td className="px-3 py-3.5 text-right font-extrabold text-[#0E89C2] tabular-nums">
                       {formatLKR(st.normalCommission)}
                     </td>
@@ -1214,7 +1262,13 @@ export function AdminFinanceConsole() {
                     <td className="px-3 py-3.5 text-right font-extrabold text-[#091322] tabular-nums">
                       {formatLKR(st.netSellerProfit)}
                     </td>
-                    <td className="px-3 py-3.5 text-right font-bold text-slate-600 tabular-nums">
+                    <td className="px-3 py-3.5 text-right font-bold text-[#0E89C2] tabular-nums">
+                      {formatLKR(st.inTransitBalance)}
+                    </td>
+                    <td className="px-3 py-3.5 text-right font-bold text-rose-600 tabular-nums">
+                      {formatLKR(st.returnFrozenBalance)}
+                    </td>
+                    <td className="px-3 py-3.5 text-right font-bold text-amber-700 tabular-nums">
                       {formatLKR(st.inEscrowBalance)}
                     </td>
                     <td className="px-3 py-3.5 text-right font-extrabold text-emerald-700 tabular-nums">
@@ -1228,6 +1282,143 @@ export function AdminFinanceConsole() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* ================================================================
+          SUB-TAB 3B: ORDER-BY-ORDER ESCROW & FROZEN FUNDS BREAKDOWN
+          ================================================================ */}
+      {subTab === "escrow" && (
+        <div className="space-y-4">
+          <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100">
+              <h3 className="text-sm sm:text-base font-extrabold text-[#091322] flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#22A8E3]" />
+                Order-by-Order Escrow, In-Transit &amp; Return-Frozen Audit (
+                {escrowAuditItems.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Exact rupee-for-rupee view showing why every seller earning is
+                In Transit, Return-Frozen, inside {holdDays}-Day Escrow, or
+                Released
+              </p>
+            </div>
+            {escrowAuditItems.length === 0 ? (
+              <div className="p-10 text-center text-xs text-slate-500">
+                No active order items found.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#F7FBFE] text-slate-500 uppercase text-[10px] font-extrabold border-b border-slate-100">
+                    <tr>
+                      <th className="px-5 py-3.5">Order / Product</th>
+                      <th className="px-3 py-3.5">Store</th>
+                      <th className="px-3 py-3.5">Order / Pay Status</th>
+                      <th className="px-3 py-3.5 text-right">Gross</th>
+                      <th className="px-3 py-3.5 text-right">Commission</th>
+                      <th className="px-3 py-3.5 text-right">Seller Net</th>
+                      <th className="px-5 py-3.5 text-right">Escrow Bucket</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {escrowAuditItems
+                      .slice(
+                        (escrowPage - 1) * PAGE_SIZE,
+                        escrowPage * PAGE_SIZE
+                      )
+                      .map((ev) => (
+                        <tr key={ev.item.id} className="hover:bg-[#F9FCFE]">
+                          <td className="px-5 py-3.5">
+                            <p className="font-extrabold text-[#0E89C2]">
+                              {ev.order.orderNumber}
+                            </p>
+                            <p className="font-bold text-[#091322] line-clamp-1 max-w-xs">
+                              {ev.item.productTitle} × {ev.item.quantity}
+                            </p>
+                          </td>
+                          <td className="px-3 py-3.5 font-semibold text-slate-600">
+                            {getVendorById(ev.item.vendorId)?.storeName ||
+                              "Store"}
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <span className="uppercase text-[10px] font-extrabold text-[#091322] block">
+                              {ev.item.status}
+                            </span>
+                            <span className="text-[10px] text-slate-500 uppercase font-bold">
+                              {ev.order.paymentMethod.replace("_", " ")} •{" "}
+                              {ev.order.paymentStatus.replace("_", " ")}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3.5 text-right font-bold tabular-nums">
+                            {formatLKR(ev.grossAmount)}
+                          </td>
+                          <td className="px-3 py-3.5 text-right font-bold text-[#0E89C2] tabular-nums">
+                            {ev.isRefunded
+                              ? `${formatLKR(ev.returnCommissionAmount)} (${ev.returnCommissionRate}% ret)`
+                              : formatLKR(ev.item.commissionAmount)}
+                          </td>
+                          <td className="px-3 py-3.5 text-right font-extrabold tabular-nums">
+                            {ev.isRefunded ? (
+                              <span className="text-rose-600">
+                                -{formatLKR(ev.returnCommissionAmount)}
+                              </span>
+                            ) : (
+                              <span className="text-[#091322]">
+                                {formatLKR(ev.item.vendorEarning)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            {ev.settlementState === "released" && (
+                              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">
+                                ✓ Released (Withdrawable)
+                              </span>
+                            )}
+                            {ev.settlementState === "in_escrow" && (
+                              <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-[10px] font-extrabold">
+                                🔒 7d Escrow ({ev.daysLeftInEscrow}d left •{" "}
+                                {ev.escrowReleaseDate
+                                  ?.toISOString()
+                                  .slice(0, 10)}
+                                )
+                              </span>
+                            )}
+                            {ev.settlementState === "return_frozen" && (
+                              <span className="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold">
+                                ⚠ Frozen (Open Return Request)
+                              </span>
+                            )}
+                            {ev.settlementState === "in_transit" && (
+                              <span className="px-2.5 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold">
+                                🚚 In Transit (Not Delivered)
+                              </span>
+                            )}
+                            {ev.settlementState === "pending_payment" && (
+                              <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold">
+                                Pending Payment Verify
+                              </span>
+                            )}
+                            {ev.settlementState === "refunded" && (
+                              <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[10px] font-extrabold">
+                                Refunded (100% Buyer • -{ev.returnCommissionRate}% Fee)
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <Pagination
+            currentPage={escrowPage}
+            totalItems={escrowAuditItems.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setEscrowPage}
+            itemLabel="items"
+          />
         </div>
       )}
 
