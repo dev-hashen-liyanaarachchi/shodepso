@@ -5,10 +5,8 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   BadgeCheck,
-  BarChart3,
   CheckCircle2,
   Database,
-  DollarSign,
   ExternalLink,
   History,
   KeyRound,
@@ -35,19 +33,9 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
+import { AdminOverviewDashboard } from "@/components/dashboard/AdminOverviewDashboard";
 import { AdminFinanceConsole } from "@/components/finance/AdminFinanceConsole";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
@@ -80,7 +68,6 @@ export default function AdminPanelPage() {
     returnRequests,
     auditLogs,
     refreshAuditLogs,
-    categories,
     getVendorById,
     refreshData,
     updateVendorStatus,
@@ -191,7 +178,6 @@ export default function AdminPanelPage() {
   }, [settings]);
 
   const pendingVendors = vendors.filter((v) => v.status === "pending");
-  const approvedVendors = vendors.filter((v) => v.status === "approved");
   const pendingProducts = products.filter((p) => p.status === "pending");
   const pendingPayouts = payouts.filter((p) => p.status !== "paid");
   const pendingReturns = returnRequests.filter((r) => r.status === "pending");
@@ -208,31 +194,6 @@ export default function AdminPanelPage() {
   ).length;
   const financeActionCount =
     pendingPayouts.length + awaitingBankOrders.length + pendingCodOrdersCount;
-
-  const totalOrdersGMV = useMemo(
-    () =>
-      orders.reduce(
-        (s, o) =>
-          s +
-          o.items
-            .filter((i) => i.status !== "cancelled")
-            .reduce((is, item) => is + item.unitPrice * item.quantity, 0),
-        0
-      ),
-    [orders]
-  );
-  const totalCommission = useMemo(
-    () =>
-      orders.reduce(
-        (s, o) =>
-          s +
-          o.items
-            .filter((i) => i.status !== "cancelled")
-            .reduce((is, item) => is + item.commissionAmount, 0),
-        0
-      ),
-    [orders]
-  );
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
@@ -303,26 +264,6 @@ export default function AdminPanelPage() {
     setAdminUnlocked(true);
     void refreshAuditLogs();
   };
-
-  // Live GMV chart computed from real Supabase orders
-  const liveGmvSeries = useMemo(() => {
-    const map = new Map<string, number>();
-    orders.forEach((o) => {
-      const dateKey = String(o.createdAt || "").slice(0, 10) || "Today";
-      map.set(dateKey, (map.get(dateKey) || 0) + o.total);
-    });
-    if (map.size === 0) return [{ date: "No orders yet", gmv: 0 }];
-    return Array.from(map.entries())
-      .reverse()
-      .map(([date, gmv]) => ({ date, gmv }));
-  }, [orders]);
-
-  const categoryChartData = useMemo(() => {
-    return categories.slice(0, 6).map((c) => ({
-      name: c.name.split(" ")[0],
-      products: products.filter((p) => p.categorySlug === c.slug).length,
-    }));
-  }, [categories, products]);
 
   const handleSaveCMS = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -640,111 +581,9 @@ export default function AdminPanelPage() {
           </button>
         </div>
 
-        {/* 1. OVERVIEW */}
+        {/* 1. EXECUTIVE LIVE PLATFORM OVERVIEW */}
         {activeTab === "overview" && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-              {[
-                {
-                  label: "Total Platform GMV",
-                  value: formatLKR(totalOrdersGMV),
-                  sub: `${orders.length} live order(s)`,
-                  icon: DollarSign,
-                },
-                {
-                  label: "Commission Revenue",
-                  value: formatLKR(totalCommission),
-                  sub: `Default ${settings.defaultCommissionRate}% Rate`,
-                  icon: BarChart3,
-                },
-                {
-                  label: "Verified Vendors",
-                  value: String(approvedVendors.length),
-                  sub: `${pendingVendors.length} pending KYC`,
-                  icon: Store,
-                },
-                {
-                  label: "Live Products",
-                  value: String(products.length),
-                  sub: `${pendingProducts.length} awaiting review`,
-                  icon: Package,
-                },
-              ].map((kpi) => {
-                const Icon = kpi.icon;
-                return (
-                  <div
-                    key={kpi.label}
-                    className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm"
-                  >
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-bold text-slate-500">
-                        {kpi.label}
-                      </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#091322] text-[#38BDF8] flex items-center justify-center">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                    </div>
-                    <p className="text-2xl font-extrabold text-[#091322] tabular-nums">
-                      {kpi.value}
-                    </p>
-                    <p className="text-[11px] font-semibold text-[#0E89C2] mt-1">
-                      {kpi.sub}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-7 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm">
-                <h2 className="text-base font-extrabold text-[#091322] mb-5">
-                  Live Order GMV by Date (LKR)
-                </h2>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={liveGmvSeries}>
-                      <defs>
-                        <linearGradient id="adminGmv" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#22A8E3" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#22A8E3" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#64748B" }} />
-                      <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
-                      <Tooltip
-                        formatter={(val: number) => [formatLKR(val), "GMV"]}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="gmv"
-                        stroke="#091322"
-                        strokeWidth={3}
-                        fill="url(#adminGmv)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm">
-                <h2 className="text-base font-extrabold text-[#091322] mb-5">
-                  Products per Category
-                </h2>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={categoryChartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748B" }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748B" }} />
-                      <Tooltip />
-                      <Bar dataKey="products" fill="#22A8E3" radius={[10, 10, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-          </div>
+          <AdminOverviewDashboard onNavigate={(tab) => setActiveTab(tab)} />
         )}
 
         {/* 2. VENDORS */}

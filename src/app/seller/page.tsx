@@ -7,10 +7,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
-  BarChart3,
   CheckCircle2,
   Clock,
-  DollarSign,
   ExternalLink,
   ImagePlus,
   LayoutDashboard,
@@ -35,17 +33,9 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
+import { SellerOverviewDashboard } from "@/components/dashboard/SellerOverviewDashboard";
 import { SellerFinanceDashboard } from "@/components/finance/SellerFinanceDashboard";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
@@ -296,29 +286,9 @@ export default function SellerCenterPage() {
     [buyerRequests, sellerOfferReqId]
   );
 
-  const totalOrderEarnings = vendorOrderItems
-    .filter((x) => x.item.status !== "cancelled")
-    .reduce((s, x) => s + x.item.vendorEarning, 0);
-  const totalCommissionPaid = vendorOrderItems
-    .filter((x) => x.item.status !== "cancelled")
-    .reduce((s, x) => s + x.item.commissionAmount, 0);
   const pendingShipCount = vendorOrderItems.filter(
     (x) => x.item.status !== "delivered" && x.item.status !== "cancelled"
   ).length;
-
-  const liveSalesChart = useMemo(() => {
-    const map = new Map<string, number>();
-    vendorOrderItems
-      .filter((x) => x.item.status !== "cancelled")
-      .forEach(({ order, item }) => {
-        const day = String(order.createdAt || "").slice(0, 10) || "Today";
-        map.set(day, (map.get(day) || 0) + item.vendorEarning);
-      });
-    if (map.size === 0) {
-      return [{ day: "No sales yet", sales: 0 }];
-    }
-    return Array.from(map.entries()).map(([day, sales]) => ({ day, sales }));
-  }, [vendorOrderItems]);
 
   const openEditModal = (product: Product) => {
     setEditingProduct(product);
@@ -824,99 +794,12 @@ export default function SellerCenterPage() {
           </button>
         </div>
 
-        {/* OVERVIEW */}
+        {/* EXECUTIVE STORE OVERVIEW DASHBOARD */}
         {activeTab === "overview" && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-              {[
-                {
-                  label: "Net Order Earnings",
-                  value: formatLKR(totalOrderEarnings),
-                  sub: `After ${vendor.commissionRate}% commission`,
-                  icon: DollarSign,
-                },
-                {
-                  label: "Published Products",
-                  value: String(vendorProducts.length),
-                  sub: "Stored in Supabase + R2",
-                  icon: Package,
-                },
-                {
-                  label: "Orders to Fulfill",
-                  value: String(pendingShipCount),
-                  sub: "Active shipments",
-                  icon: Truck,
-                },
-                {
-                  label: "Platform Commission",
-                  value: formatLKR(totalCommissionPaid),
-                  sub: "Transparent take rate",
-                  icon: Wallet,
-                },
-              ].map((stat) => {
-                const Icon = stat.icon;
-                return (
-                  <div
-                    key={stat.label}
-                    className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm"
-                  >
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-bold text-slate-500">
-                        {stat.label}
-                      </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#EFF8FD] text-[#22A8E3] flex items-center justify-center">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                    </div>
-                    <p className="text-2xl font-extrabold text-[#091322] tabular-nums">
-                      {stat.value}
-                    </p>
-                    <p className="text-[11px] font-semibold text-[#0E89C2] mt-1">
-                      {stat.sub}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm">
-              <h2 className="text-base font-extrabold text-[#091322] flex items-center gap-2 mb-5">
-                <BarChart3 className="w-4 h-4 text-[#22A8E3]" />
-                Live Earnings Trend (LKR)
-              </h2>
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={liveSalesChart}>
-                    <defs>
-                      <linearGradient id="sellerCyan" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#22A8E3" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#22A8E3" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="day" tick={{ fontSize: 12, fill: "#64748B" }} />
-                    <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
-                    <Tooltip
-                      formatter={(val: number) => [formatLKR(val), "Earnings"]}
-                      contentStyle={{
-                        borderRadius: "16px",
-                        borderColor: "#22A8E3",
-                        fontSize: "12px",
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="sales"
-                      stroke="#22A8E3"
-                      strokeWidth={3}
-                      fillOpacity={1}
-                      fill="url(#sellerCyan)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          </div>
+          <SellerOverviewDashboard
+            vendor={vendor}
+            onNavigate={(tab) => setActiveTab(tab)}
+          />
         )}
 
         {/* PRODUCTS WITH SEARCH, EDIT, R2-SYNCED DELETE & PAGINATION */}
