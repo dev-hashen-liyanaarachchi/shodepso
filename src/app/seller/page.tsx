@@ -1036,13 +1036,24 @@ export default function SellerCenterPage() {
               <>
                 {paginatedOrders.map(({ order, item }) => {
                   const next = NEXT_STATUS[item.status];
+                  const awaitingBankVerify =
+                    order.paymentMethod === "bank_transfer" &&
+                    order.paymentStatus !== "paid";
+                  const bankRejected =
+                    order.paymentMethod === "bank_transfer" &&
+                    order.paymentStatus === "rejected";
                   const itemReturn = vendorReturns.find(
                     (r) => r.orderItemId === item.id && r.requestType === "return"
                   );
                   return (
                     <div
                       key={item.id}
-                      className="rounded-3xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      className={cn(
+                        "rounded-3xl bg-white border p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4",
+                        awaitingBankVerify && item.status !== "cancelled"
+                          ? "border-amber-200/90 bg-amber-50/20"
+                          : "border-slate-200/80"
+                      )}
                     >
                       <div className="flex items-center gap-4">
                         <img
@@ -1051,10 +1062,32 @@ export default function SellerCenterPage() {
                           className="w-16 h-16 rounded-2xl object-cover shrink-0"
                         />
                         <div>
-                          <span className="text-xs font-extrabold text-[#0E89C2]">
-                            {order.orderNumber} • {order.customerName} (
-                            {order.shippingAddress.district})
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-extrabold text-[#0E89C2]">
+                              {order.orderNumber} • {order.customerName} (
+                              {order.shippingAddress.district})
+                            </span>
+                            <span
+                              className={cn(
+                                "px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
+                                order.paymentMethod === "bank_transfer"
+                                  ? order.paymentStatus === "paid"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : bankRejected
+                                    ? "bg-rose-50 text-rose-700"
+                                    : "bg-amber-100 text-amber-800"
+                                  : "bg-slate-100 text-slate-600"
+                              )}
+                            >
+                              {order.paymentMethod === "bank_transfer"
+                                ? order.paymentStatus === "paid"
+                                  ? "Bank Transfer • Verified ✓"
+                                  : bankRejected
+                                  ? "Bank Slip Rejected"
+                                  : "Bank Slip • Pending Admin Verify"
+                                : order.paymentMethod.toUpperCase()}
+                            </span>
+                          </div>
                           <p className="text-sm font-extrabold text-[#091322] mt-0.5">
                             {item.productTitle}
                           </p>
@@ -1098,15 +1131,32 @@ export default function SellerCenterPage() {
                           {item.status}
                         </span>
                         {next ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateOrderItemStatus(order.id, item.id, next)
-                            }
-                            className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold transition-colors cursor-pointer capitalize"
-                          >
-                            Mark as {next}
-                          </button>
+                          awaitingBankVerify ? (
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border",
+                                bankRejected
+                                  ? "bg-rose-50 border-rose-200 text-rose-700"
+                                  : "bg-amber-50 border-amber-200 text-amber-800"
+                              )}
+                              title="Only SHODEPSO Admin can verify the bank transfer slip before fulfillment starts"
+                            >
+                              <Lock className="w-3.5 h-3.5 shrink-0" />
+                              {bankRejected
+                                ? "Bank Slip Rejected — Do Not Ship"
+                                : "Awaiting Admin Bank Verification"}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateOrderItemStatus(order.id, item.id, next)
+                              }
+                              className="px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold transition-colors cursor-pointer capitalize"
+                            >
+                              Mark as {next}
+                            </button>
+                          )
                         ) : item.status === "cancelled" ? (
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
                             <XCircle className="w-4 h-4" /> Cancelled

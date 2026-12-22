@@ -3213,6 +3213,27 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     itemId: string,
     status: OrderItemStatus
   ) => {
+    // Strict Guard: Stores CANNOT confirm/pack/ship a Bank Transfer order until Admin verifies the bank slip!
+    if (status !== "cancelled") {
+      const { data: liveOrder } = await supabase
+        .from("orders")
+        .select("payment_method, payment_status")
+        .eq("id", orderId)
+        .maybeSingle();
+
+      const localOrder = orders.find((o) => o.id === orderId);
+      const payMethod = liveOrder?.payment_method || localOrder?.paymentMethod;
+      const payStatus = liveOrder?.payment_status || localOrder?.paymentStatus;
+
+      if (payMethod === "bank_transfer" && payStatus !== "paid") {
+        notify(
+          "Locked: SHODEPSO Admin must verify and approve the customer's bank transfer slip before you can confirm or ship this order.",
+          "warning"
+        );
+        return;
+      }
+    }
+
     const nowIso = new Date().toISOString();
     const updatePayload: Record<string, unknown> = {
       status,
