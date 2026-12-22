@@ -4,10 +4,14 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   BadgeCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
+  Eye,
   ImagePlus,
   Loader2,
   MapPin,
@@ -21,6 +25,7 @@ import {
   Store,
   Tag,
   Trash2,
+  TrendingDown,
   Trophy,
   Truck,
   X,
@@ -28,10 +33,11 @@ import {
 import { StoreShell } from "@/components/layout/StoreShell";
 import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
-import { BuyerRequest } from "@/types/marketplace";
+import { BuyerRequest, BuyerRequestOffer } from "@/types/marketplace";
 import { cn, formatLKR, SRI_LANKA_DISTRICTS } from "@/lib/utils";
 
-const REQUESTS_PAGE_SIZE = 6;
+const OPEN_PAGE_SIZE = 6;
+const FULFILLED_PAGE_SIZE = 9;
 
 export default function BuyerRequestsPage() {
   const router = useRouter();
@@ -59,6 +65,12 @@ export default function BuyerRequestsPage() {
   const [districtFilter, setDistrictFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Collapsible offers state for Open / My Requests cards
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
+
+  // Deal Details & All Offers Modal (primarily for compact Fulfilled Deals grid)
+  const [detailModalReqId, setDetailModalReqId] = useState<string | null>(null);
 
   // Post New Buyer Request Modal
   const [postOpen, setPostOpen] = useState(false);
@@ -96,6 +108,8 @@ export default function BuyerRequestsPage() {
     );
   }, [myApprovedVendor, products]);
 
+  const pageSize = tab === "fulfilled" ? FULFILLED_PAGE_SIZE : OPEN_PAGE_SIZE;
+
   const filteredRequests = useMemo(() => {
     const q = search.trim().toLowerCase();
     return buyerRequests.filter((r) => {
@@ -116,15 +130,37 @@ export default function BuyerRequestsPage() {
   }, [buyerRequests, tab, currentUser, catFilter, districtFilter, search]);
 
   const paginatedRequests = useMemo(() => {
-    const start = (page - 1) * REQUESTS_PAGE_SIZE;
-    return filteredRequests.slice(start, start + REQUESTS_PAGE_SIZE);
-  }, [filteredRequests, page]);
+    const start = (page - 1) * pageSize;
+    return filteredRequests.slice(start, start + pageSize);
+  }, [filteredRequests, page, pageSize]);
 
   const openCount = buyerRequests.filter((r) => r.status === "open").length;
+  const fulfilledCount = buyerRequests.filter(
+    (r) => r.status === "fulfilled"
+  ).length;
+  const myCount = currentUser
+    ? buyerRequests.filter((r) => r.customerId === currentUser.id).length
+    : 0;
   const totalOffersCount = buyerRequests.reduce(
     (s, r) => s + r.offers.length,
     0
   );
+
+  const activeDetailReq = useMemo(
+    () =>
+      detailModalReqId
+        ? buyerRequests.find((r) => r.id === detailModalReqId) || null
+        : null,
+    [buyerRequests, detailModalReqId]
+  );
+
+  const toggleExpand = (reqId: string) => {
+    setExpandedIds((prev) =>
+      prev.includes(reqId)
+        ? prev.filter((id) => id !== reqId)
+        : [...prev, reqId]
+    );
+  };
 
   const handleOpenPostModal = () => {
     if (!currentUser) {
@@ -174,7 +210,9 @@ export default function BuyerRequestsPage() {
     const existing = req.offers.find((o) => o.vendorId === myApprovedVendor.id);
     setOfferModalReq(req);
     setOfferPrice(
-      existing ? String(existing.offerPrice) : String(Math.round(req.budgetMax * 0.95))
+      existing
+        ? String(existing.offerPrice)
+        : String(Math.round(req.budgetMax * 0.95))
     );
     setOfferEta(existing?.deliveryEta || "1–2 Days Express");
     setOfferProductId(existing?.productId || "");
@@ -202,23 +240,184 @@ export default function BuyerRequestsPage() {
     }
   };
 
+  const handleChatWithOfferVendor = async (
+    req: BuyerRequest,
+    offer: BuyerRequestOffer
+  ) => {
+    const linkedProd = offer.productId
+      ? products.find((p) => p.id === offer.productId)
+      : null;
+    const convId = await startVendorChat({
+      vendorId: offer.vendorId,
+      vendorName: offer.vendorName,
+      subject: `Store Chat — ${offer.vendorName}`,
+      initialMessage: `Hi ${offer.vendorName}, I saw your offer of ${formatLKR(offer.offerPrice)} for the Buyer Request "${req.title}". Let's discuss!`,
+    });
+    if (convId) {
+      setDetailModalReqId(null);
+      router.push(
+        linkedProd
+          ? `/messages?c=${convId}&product=${linkedProd.id}`
+          : `/messages?c=${convId}`
+      );
+    }
+  };
+
   const getCategoryName = (slug: string) =>
     categories.find((c) => c.slug === slug)?.name || slug;
+
+  const getWinningOffer = (req: BuyerRequest) =>
+    req.offers.find(
+      (o) => o.status === "accepted" || o.id === req.acceptedOfferId
+    ) || null;
+
+  const renderOfferCard = (
+    req: BuyerRequest,
+    offer: BuyerRequestOffer,
+    lowestPrice: number | null,
+    isOwner: boolean
+  ) => {
+    const linkedProd = offer.productId
+      ? products.find((p) => p.id === offer.productId)
+      : null;
+    const isAccepted =
+      offer.status === "accepted" || offer.id === req.acceptedOfferId;
+    const isLowest =
+      lowestPrice !== null &&
+      offer.offerPrice === lowestPrice &&
+      req.offers.length > 1;
+
+    return (
+      <div
+        key={offer.id}
+        className={cn(
+          "rounded-2xl bg-white border p-3.5 space-y-2.5 transition-all",
+          isAccepted
+            ? "border-emerald-400 ring-2 ring-emerald-500/15 shadow-xs"
+            : "border-slate-200/80"
+        )}
+      >
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link
+                href={`/store/${offer.vendorSlug}`}
+                className="text-xs font-extrabold text-[#091322] hover:text-[#22A8E3] inline-flex items-center gap-1"
+              >
+                {offer.vendorName}
+                {offer.vendorVerified && (
+                  <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
+                )}
+              </Link>
+              {isAccepted && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold">
+                  <Trophy className="w-3 h-3" /> Accepted
+                </span>
+              )}
+              {!isAccepted && isLowest && (
+                <span className="px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold">
+                  Best Price
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 inline-flex items-center gap-1 mt-0.5">
+              <Truck className="w-3 h-3 text-[#22A8E3]" />
+              {offer.deliveryEta} •
+              <Clock className="w-3 h-3 ml-0.5" />
+              {offer.createdAt}
+            </p>
+          </div>
+
+          <div className="text-right shrink-0">
+            <p className="text-sm sm:text-base font-extrabold text-[#0E89C2] tabular-nums">
+              {formatLKR(offer.offerPrice)}
+            </p>
+            {offer.offerPrice <= req.budgetMax && (
+              <span className="text-[10px] font-bold text-emerald-600">
+                Within budget
+              </span>
+            )}
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-600 bg-[#F9FCFE] rounded-xl px-2.5 py-2 border border-slate-100 leading-relaxed">
+          {offer.message}
+        </p>
+
+        {linkedProd && (
+          <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#EFF8FD]/60 border border-[#22A8E3]/20">
+            <Link
+              href={`/product/${linkedProd.slug}`}
+              className="flex items-center gap-2 min-w-0 flex-1"
+            >
+              <img
+                src={linkedProd.images[0]}
+                alt={linkedProd.title}
+                className="w-9 h-9 rounded-lg object-cover bg-white shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="text-[11px] font-extrabold text-[#091322] truncate">
+                  {linkedProd.title}
+                </p>
+                <p className="text-[10px] font-bold text-[#0E89C2] inline-flex items-center gap-1">
+                  View Listing <ExternalLink className="w-2.5 h-2.5" />
+                </p>
+              </div>
+            </Link>
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await addToCart(linkedProd.id);
+                if (ok) {
+                  setDetailModalReqId(null);
+                  setCartOpen(true);
+                }
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-[#091322] hover:bg-[#22A8E3] text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ShoppingCart className="w-3 h-3" /> Buy
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          {isOwner && req.status === "open" && (
+            <button
+              type="button"
+              onClick={() => void acceptBuyerOffer(req.id, offer.id)}
+              className="flex-1 py-2 px-3 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Accept Offer
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleChatWithOfferVendor(req, offer)}
+            className="px-3 py-1.5 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            Chat Store
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <StoreShell>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {/* Reverse Marketplace Hero Banner */}
-        <div className="relative overflow-hidden rounded-[28px] sm:rounded-[32px] shodepso-hero-bg text-white p-6 sm:p-8 border border-[#22A8E3]/30 shadow-xl mb-7">
+        <div className="relative overflow-hidden rounded-[26px] sm:rounded-[30px] shodepso-hero-bg text-white p-5 sm:p-7 border border-[#22A8E3]/30 shadow-xl mb-6">
           <div className="pointer-events-none absolute -right-20 -top-20 w-72 h-72 rounded-full bg-[#22A8E3]/25 blur-3xl" />
 
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-2.5 max-w-2xl">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#22A8E3]/20 border border-[#38BDF8]/40 text-[#38BDF8] text-[11px] font-extrabold uppercase tracking-wider">
                 <Sparkles className="w-3.5 h-3.5" />
                 SHODEPSO Reverse Marketplace
               </span>
-              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
                 Post What You Need.{" "}
                 <span className="text-gradient-cyan-light">
                   Sellers Compete For You.
@@ -230,12 +429,18 @@ export default function BuyerRequestsPage() {
                 SHODEPSO stores send live competing offers straight to you!
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
                 <span className="px-3 py-1 rounded-full bg-white/10 font-bold text-sky-100">
-                  {openCount} Live Open Request{openCount === 1 ? "" : "s"}
+                  {openCount} Open Request{openCount === 1 ? "" : "s"}
                 </span>
                 <span className="px-3 py-1 rounded-full bg-white/10 font-bold text-[#38BDF8]">
-                  {totalOffersCount} Seller Offer{totalOffersCount === 1 ? "" : "s"} Sent
+                  {totalOffersCount} Seller Offer
+                  {totalOffersCount === 1 ? "" : "s"}
+                </span>
+                <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 font-bold text-emerald-300 inline-flex items-center gap-1">
+                  <Trophy className="w-3 h-3" />
+                  {fulfilledCount} Fulfilled Deal
+                  {fulfilledCount === 1 ? "" : "s"}
                 </span>
               </div>
             </div>
@@ -244,7 +449,7 @@ export default function BuyerRequestsPage() {
               <button
                 type="button"
                 onClick={handleOpenPostModal}
-                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl shodepso-cyan-gradient text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-[#22A8E3]/30 hover:brightness-105 transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-[#22A8E3]/30 hover:brightness-105 transition-all cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 Post a Buyer Request
@@ -256,7 +461,7 @@ export default function BuyerRequestsPage() {
                   await refreshBuyerRequests();
                   setRefreshing(false);
                 }}
-                className="p-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                className="p-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
                 title="Refresh live board"
               >
                 <RefreshCw
@@ -268,13 +473,13 @@ export default function BuyerRequestsPage() {
         </div>
 
         {/* Tabs & Live Filters Bar */}
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 sm:p-4 shadow-xs mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 sm:p-3.5 shadow-xs mb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {(
               [
                 ["open", `Open Board (${openCount})`],
-                ["mine", "My Requests"],
-                ["fulfilled", "Fulfilled Deals"],
+                ["mine", `My Requests${currentUser ? ` (${myCount})` : ""}`],
+                ["fulfilled", `Fulfilled Deals (${fulfilledCount})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -349,6 +554,8 @@ export default function BuyerRequestsPage() {
             <h2 className="text-base font-extrabold text-[#091322]">
               {tab === "mine"
                 ? "You haven't posted any buyer requests yet"
+                : tab === "fulfilled"
+                ? "No fulfilled deals match your filters yet"
                 : "No buyer requests match this view yet"}
             </h2>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
@@ -363,8 +570,191 @@ export default function BuyerRequestsPage() {
               <Plus className="w-4 h-4" /> Post Your Request
             </button>
           </div>
-        ) : (
+        ) : tab === "fulfilled" ? (
+          /* ================================================================
+             COMPACT 3-COLUMN TROPHY GRID FOR FULFILLED DEALS (SCALES CLEANLY)
+             ================================================================ */
           <div className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {paginatedRequests.map((req) => {
+                const isOwner = currentUser?.id === req.customerId;
+                const isAdmin = currentUser?.role === "admin";
+                const winner = getWinningOffer(req);
+                const savedAmount =
+                  winner && winner.offerPrice < req.budgetMax
+                    ? req.budgetMax - winner.offerPrice
+                    : 0;
+                const savedPct =
+                  savedAmount > 0 && req.budgetMax > 0
+                    ? Math.round((savedAmount / req.budgetMax) * 100)
+                    : 0;
+
+                return (
+                  <div
+                    key={req.id}
+                    className="group rounded-2xl bg-white border border-slate-200/85 hover:border-[#22A8E3]/60 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden"
+                  >
+                    {/* Card Top Content */}
+                    <div className="p-4 space-y-3">
+                      {/* Top Status + Savings Pill Row */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-[10px] font-extrabold uppercase shrink-0">
+                            <Trophy className="w-2.5 h-2.5" /> Fulfilled
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#F4FAFE] text-slate-600 text-[10px] font-bold truncate">
+                            {getCategoryName(req.categorySlug)}
+                          </span>
+                        </div>
+
+                        {savedAmount > 0 && (
+                          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold shrink-0">
+                            <TrendingDown className="w-2.5 h-2.5" />
+                            Saved {savedPct}%
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Thumbnail + Compact Title & Meta */}
+                      <div className="flex items-start gap-3">
+                        {req.referenceImageUrl ? (
+                          <img
+                            src={req.referenceImageUrl}
+                            alt={req.title}
+                            className="w-14 h-14 rounded-xl object-cover border border-slate-200 bg-[#F4FAFE] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-14 h-14 rounded-xl bg-[#EFF8FD] text-[#22A8E3] flex items-center justify-center shrink-0">
+                            <Trophy className="w-6 h-6" />
+                          </div>
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <h2 className="text-sm font-extrabold text-[#091322] line-clamp-1 group-hover:text-[#0E89C2] transition-colors">
+                            {req.title}
+                          </h2>
+                          <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
+                            {req.description}
+                          </p>
+                          <div className="flex items-center gap-2 mt-1.5 text-[10px] font-semibold text-slate-400">
+                            <span className="inline-flex items-center gap-0.5 text-slate-500">
+                              <MapPin className="w-2.5 h-2.5 text-[#22A8E3]" />
+                              {req.district}
+                            </span>
+                            <span>•</span>
+                            <span className="truncate">{req.customerName}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Compact Winning Deal Price Strip */}
+                      <div className="rounded-xl bg-[#F7FBFE] border border-slate-200/70 p-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400">
+                            Winning Deal
+                          </p>
+                          {winner ? (
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              <span className="text-sm font-extrabold text-[#091322] tabular-nums">
+                                {formatLKR(winner.offerPrice)}
+                              </span>
+                              <span className="text-[10px] font-semibold text-slate-400 line-through tabular-nums">
+                                {formatLKR(req.budgetMax)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-sm font-extrabold text-[#091322] tabular-nums">
+                              {formatLKR(req.budgetMax)}
+                            </span>
+                          )}
+                        </div>
+
+                        {winner && (
+                          <div className="text-right min-w-0">
+                            <Link
+                              href={`/store/${winner.vendorSlug}`}
+                              className="text-[11px] font-extrabold text-[#0E89C2] hover:underline inline-flex items-center gap-1 max-w-[130px]"
+                            >
+                              <span className="truncate">
+                                {winner.vendorName}
+                              </span>
+                              {winner.vendorVerified && (
+                                <BadgeCheck className="w-3 h-3 text-[#22A8E3] shrink-0" />
+                              )}
+                            </Link>
+                            <p className="text-[10px] text-slate-400 truncate">
+                              {winner.deliveryEta}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Compact Footer Action Row */}
+                    <div className="px-4 py-2.5 bg-[#FAFCFF] border-t border-slate-100 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDetailModalReqId(req.id)}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#091322] hover:text-[#22A8E3] cursor-pointer transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#22A8E3]" />
+                        Details &amp; Offers ({req.offers.length})
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+
+                      <div className="flex items-center gap-1.5">
+                        {winner && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleChatWithOfferVendor(req, winner)
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-[#091322] hover:bg-[#22A8E3] text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            title={`Chat with ${winner.vendorName}`}
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            Chat
+                          </button>
+                        )}
+                        {(isOwner || isAdmin) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (
+                                window.confirm("Delete this fulfilled deal?")
+                              ) {
+                                void deleteBuyerRequest(req.id);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Delete request"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <Pagination
+              currentPage={page}
+              totalItems={filteredRequests.length}
+              pageSize={pageSize}
+              onPageChange={(next) => {
+                setPage(next);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              itemLabel="fulfilled deals"
+            />
+          </div>
+        ) : (
+          /* ================================================================
+             SLEEK COMPACT CARDS WITH COLLAPSIBLE OFFERS (OPEN & MY REQUESTS)
+             ================================================================ */
+          <div className="space-y-3.5">
             {paginatedRequests.map((req) => {
               const isOwner = currentUser?.id === req.customerId;
               const isAdmin = currentUser?.role === "admin";
@@ -377,32 +767,34 @@ export default function BuyerRequestsPage() {
                 req.offers.length > 0
                   ? Math.min(...req.offers.map((o) => o.offerPrice))
                   : null;
+              const winner = getWinningOffer(req);
+              const isExpanded = expandedIds.includes(req.id);
 
               return (
                 <div
                   key={req.id}
-                  className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden"
+                  className="rounded-2xl bg-white border border-slate-200/85 hover:border-[#22A8E3]/40 shadow-xs transition-all overflow-hidden"
                 >
-                  {/* Request Top Body */}
-                  <div className="p-5 sm:p-6 flex flex-col md:flex-row gap-5 justify-between">
-                    <div className="flex flex-col sm:flex-row items-start gap-4 min-w-0 flex-1">
+                  {/* Compact Request Row */}
+                  <div className="p-4 sm:p-5 flex flex-col md:flex-row gap-4 justify-between">
+                    <div className="flex items-start gap-3.5 min-w-0 flex-1">
                       {req.referenceImageUrl ? (
                         <img
                           src={req.referenceImageUrl}
                           alt={req.title}
-                          className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover border border-slate-200 bg-[#F4FAFE] shrink-0"
+                          className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border border-slate-200 bg-[#F4FAFE] shrink-0"
                         />
                       ) : (
-                        <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#EFF8FD] text-[#22A8E3] flex items-center justify-center shrink-0">
-                          <Megaphone className="w-7 h-7" />
+                        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-[#EFF8FD] text-[#22A8E3] flex items-center justify-center shrink-0">
+                          <Megaphone className="w-6 h-6" />
                         </div>
                       )}
 
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className={cn(
-                              "px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
+                              "px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
                               req.status === "open"
                                 ? "bg-emerald-50 text-emerald-700"
                                 : req.status === "fulfilled"
@@ -412,7 +804,7 @@ export default function BuyerRequestsPage() {
                           >
                             {req.status}
                           </span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
                             {getCategoryName(req.categorySlug)}
                           </span>
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
@@ -420,53 +812,52 @@ export default function BuyerRequestsPage() {
                             {req.district}
                           </span>
                           <span className="text-[11px] text-slate-400">
-                            • Posted by <strong>{req.customerName}</strong> on{" "}
+                            • <strong>{req.customerName}</strong> •{" "}
                             {req.createdAt}
                           </span>
                         </div>
 
-                        <h2 className="text-base sm:text-lg font-extrabold text-[#091322] leading-snug">
+                        <h2 className="text-sm sm:text-base font-extrabold text-[#091322] leading-snug">
                           {req.title}
                         </h2>
-                        <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
+                        <p
+                          className={cn(
+                            "text-xs text-slate-600 leading-relaxed whitespace-pre-wrap",
+                            !isExpanded && "line-clamp-2"
+                          )}
+                        >
                           {req.description}
                         </p>
                       </div>
                     </div>
 
-                    {/* Right Budget + Action Box */}
-                    <div className="flex flex-row md:flex-col items-center md:items-end justify-between gap-3 shrink-0 md:min-w-[200px] border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
+                    {/* Right Budget + Actions */}
+                    <div className="flex flex-row md:flex-col items-center md:items-end justify-between gap-2.5 shrink-0 md:min-w-[185px] border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
                       <div className="md:text-right">
                         <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                          Buyer Max Budget
+                          Max Budget
                         </p>
-                        <p className="text-xl font-extrabold text-[#091322] tabular-nums">
+                        <p className="text-lg font-extrabold text-[#091322] tabular-nums">
                           {formatLKR(req.budgetMax)}
-                        </p>
-                        <p className="text-[11px] font-bold text-[#0E89C2] mt-0.5">
-                          {req.offers.length} Seller Offer
-                          {req.offers.length === 1 ? "" : "s"}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {canSendOffer && (
                           <button
                             type="button"
                             onClick={() => handleOpenOfferModal(req)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold shadow-xs cursor-pointer"
                           >
                             <Tag className="w-3.5 h-3.5" />
-                            {myExistingOffer
-                              ? "Update My Offer"
-                              : "Send Seller Offer"}
+                            {myExistingOffer ? "Update Offer" : "Send Offer"}
                           </button>
                         )}
                         {(isOwner || isAdmin) && req.status === "open" && (
                           <button
                             type="button"
                             onClick={() => void closeBuyerRequest(req.id)}
-                            className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                           >
                             Close
                           </button>
@@ -475,11 +866,13 @@ export default function BuyerRequestsPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              if (window.confirm("Delete this buyer request?")) {
+                              if (
+                                window.confirm("Delete this buyer request?")
+                              ) {
                                 void deleteBuyerRequest(req.id);
                               }
                             }}
-                            className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                             title="Delete request"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -489,167 +882,65 @@ export default function BuyerRequestsPage() {
                     </div>
                   </div>
 
-                  {/* Competing Seller Offers List */}
-                  <div className="bg-[#F7FBFE] border-t border-slate-100 px-5 sm:px-6 py-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                        <Store className="w-3.5 h-3.5 text-[#22A8E3]" />
-                        Competing Verified Seller Offers ({req.offers.length})
-                      </h3>
-                      {lowestPrice !== null && (
-                        <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
-                          Lowest Offer: {formatLKR(lowestPrice)}
+                  {/* Collapsible Competing Seller Offers Strip */}
+                  <div className="bg-[#F7FBFE] border-t border-slate-100 px-4 sm:px-5 py-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-extrabold text-slate-600 inline-flex items-center gap-1.5">
+                          <Store className="w-3.5 h-3.5 text-[#22A8E3]" />
+                          {req.offers.length} Seller Offer
+                          {req.offers.length === 1 ? "" : "s"}
                         </span>
+
+                        {winner ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-extrabold">
+                            <Trophy className="w-3 h-3" />
+                            Won by {winner.vendorName} •{" "}
+                            {formatLKR(winner.offerPrice)}
+                          </span>
+                        ) : lowestPrice !== null ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-extrabold">
+                            Lowest: {formatLKR(lowestPrice)}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            Waiting for verified seller offers...
+                          </span>
+                        )}
+                      </div>
+
+                      {req.offers.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(req.id)}
+                          className={cn(
+                            "inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors",
+                            isExpanded
+                              ? "bg-[#091322] text-white"
+                              : "bg-white border border-slate-200 text-[#091322] hover:border-[#22A8E3] hover:text-[#0E89C2]"
+                          )}
+                        >
+                          {isExpanded ? (
+                            <>
+                              Hide Offers
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            </>
+                          ) : (
+                            <>
+                              View {req.offers.length} Offer
+                              {req.offers.length === 1 ? "" : "s"}
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            </>
+                          )}
+                        </button>
                       )}
                     </div>
 
-                    {req.offers.length === 0 ? (
-                      <p className="text-xs text-slate-400 py-2">
-                        Waiting for verified SHODEPSO sellers to submit their
-                        best price offers...
-                      </p>
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {req.offers.map((offer) => {
-                          const linkedProd = offer.productId
-                            ? products.find((p) => p.id === offer.productId)
-                            : null;
-                          const isAccepted = offer.status === "accepted";
-                          const isLowest =
-                            lowestPrice !== null &&
-                            offer.offerPrice === lowestPrice &&
-                            req.offers.length > 1;
-
-                          return (
-                            <div
-                              key={offer.id}
-                              className={cn(
-                                "rounded-2xl bg-white border p-4 space-y-3 transition-all",
-                                isAccepted
-                                  ? "border-emerald-400 ring-2 ring-emerald-500/15 shadow-sm"
-                                  : "border-slate-200/80"
-                              )}
-                            >
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <Link
-                                      href={`/store/${offer.vendorSlug}`}
-                                      className="text-xs font-extrabold text-[#091322] hover:text-[#22A8E3] inline-flex items-center gap-1"
-                                    >
-                                      {offer.vendorName}
-                                      {offer.vendorVerified && (
-                                        <BadgeCheck className="w-3.5 h-3.5 text-[#22A8E3]" />
-                                      )}
-                                    </Link>
-                                    {isAccepted && (
-                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold">
-                                        <Trophy className="w-3 h-3" /> Accepted
-                                      </span>
-                                    )}
-                                    {!isAccepted && isLowest && (
-                                      <span className="px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold">
-                                        Best Price
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 inline-flex items-center gap-1 mt-0.5">
-                                    <Truck className="w-3 h-3 text-[#22A8E3]" />
-                                    ETA: {offer.deliveryEta} •{" "}
-                                    <Clock className="w-3 h-3 ml-1" />
-                                    {offer.createdAt}
-                                  </p>
-                                </div>
-
-                                <div className="text-right shrink-0">
-                                  <p className="text-base font-extrabold text-[#0E89C2] tabular-nums">
-                                    {formatLKR(offer.offerPrice)}
-                                  </p>
-                                  {offer.offerPrice <= req.budgetMax && (
-                                    <span className="text-[10px] font-bold text-emerald-600">
-                                      Within budget
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <p className="text-xs text-slate-600 bg-[#F9FCFE] rounded-xl p-2.5 border border-slate-100 leading-relaxed">
-                                {offer.message}
-                              </p>
-
-                              {linkedProd && (
-                                <div className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-[#EFF8FD]/60 border border-[#22A8E3]/20">
-                                  <Link
-                                    href={`/product/${linkedProd.slug}`}
-                                    className="flex items-center gap-2.5 min-w-0 flex-1"
-                                  >
-                                    <img
-                                      src={linkedProd.images[0]}
-                                      alt={linkedProd.title}
-                                      className="w-10 h-10 rounded-lg object-cover bg-white shrink-0"
-                                    />
-                                    <div className="min-w-0">
-                                      <p className="text-[11px] font-extrabold text-[#091322] truncate">
-                                        {linkedProd.title}
-                                      </p>
-                                      <p className="text-[10px] font-bold text-[#0E89C2] inline-flex items-center gap-1">
-                                        View Listing{" "}
-                                        <ExternalLink className="w-2.5 h-2.5" />
-                                      </p>
-                                    </div>
-                                  </Link>
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      const ok = await addToCart(linkedProd.id);
-                                      if (ok) setCartOpen(true);
-                                    }}
-                                    className="px-2.5 py-1.5 rounded-lg bg-[#091322] hover:bg-[#22A8E3] text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                                  >
-                                    <ShoppingCart className="w-3 h-3" /> Buy
-                                  </button>
-                                </div>
-                              )}
-
-                              <div className="flex flex-wrap items-center gap-2 pt-1">
-                                {isOwner && req.status === "open" && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void acceptBuyerOffer(req.id, offer.id)
-                                    }
-                                    className="flex-1 py-2 px-3 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                                  >
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    Accept Offer
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    const convId = await startVendorChat({
-                                      vendorId: offer.vendorId,
-                                      vendorName: offer.vendorName,
-                                      subject: `Store Chat — ${offer.vendorName}`,
-                                      initialMessage: `Hi ${offer.vendorName}, I saw your offer of ${formatLKR(offer.offerPrice)} for my Buyer Request "${req.title}". Let's discuss!`,
-                                    });
-                                    if (convId) {
-                                      router.push(
-                                        linkedProd
-                                          ? `/messages?c=${convId}&product=${linkedProd.id}`
-                                          : `/messages?c=${convId}`
-                                      );
-                                    }
-                                  }}
-                                  className="px-3.5 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                                >
-                                  <MessageSquare className="w-3.5 h-3.5" />
-                                  Chat Store
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
+                    {isExpanded && req.offers.length > 0 && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 mt-2.5 border-t border-slate-200/70">
+                        {req.offers.map((offer) =>
+                          renderOfferCard(req, offer, lowestPrice, isOwner)
+                        )}
                       </div>
                     )}
                   </div>
@@ -660,7 +951,7 @@ export default function BuyerRequestsPage() {
             <Pagination
               currentPage={page}
               totalItems={filteredRequests.length}
-              pageSize={REQUESTS_PAGE_SIZE}
+              pageSize={pageSize}
               onPageChange={(next) => {
                 setPage(next);
                 window.scrollTo({ top: 0, behavior: "smooth" });
@@ -670,6 +961,131 @@ export default function BuyerRequestsPage() {
           </div>
         )}
       </div>
+
+      {/* DEAL DETAILS & ALL OFFERS MODAL */}
+      {activeDetailReq && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+            onClick={() => setDetailModalReqId(null)}
+          />
+          <div className="relative z-10 w-full max-w-2xl max-h-[88vh] overflow-y-auto bg-white rounded-3xl shadow-2xl border border-[#22A8E3]/30">
+            {/* Modal Header */}
+            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-md px-5 sm:px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold uppercase">
+                    <Trophy className="w-3 h-3" /> {activeDetailReq.status}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                    {getCategoryName(activeDetailReq.categorySlug)}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                    <MapPin className="w-3 h-3 text-[#22A8E3]" />
+                    {activeDetailReq.district}
+                  </span>
+                </div>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#091322] leading-snug">
+                  {activeDetailReq.title}
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDetailModalReqId(null)}
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row gap-4 items-start">
+                {activeDetailReq.referenceImageUrl && (
+                  <img
+                    src={activeDetailReq.referenceImageUrl}
+                    alt={activeDetailReq.title}
+                    className="w-24 h-24 rounded-2xl object-cover border border-slate-200 bg-[#F4FAFE] shrink-0"
+                  />
+                )}
+                <div className="space-y-2 min-w-0 flex-1">
+                  <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
+                    {activeDetailReq.description}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+                    <span className="text-slate-500">
+                      Posted by{" "}
+                      <strong className="text-[#091322]">
+                        {activeDetailReq.customerName}
+                      </strong>{" "}
+                      on {activeDetailReq.createdAt}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#F4FAFE] text-[#091322] font-extrabold tabular-nums">
+                      Max Budget: {formatLKR(activeDetailReq.budgetMax)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* All Competing Offers (Winning offer sorted first) */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Store className="w-3.5 h-3.5 text-[#22A8E3]" />
+                    Competing Verified Seller Offers (
+                    {activeDetailReq.offers.length})
+                  </h4>
+                  {activeDetailReq.offers.length > 0 && (
+                    <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                      Lowest:{" "}
+                      {formatLKR(
+                        Math.min(
+                          ...activeDetailReq.offers.map((o) => o.offerPrice)
+                        )
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                {activeDetailReq.offers.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    No seller offers recorded.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3">
+                    {[...activeDetailReq.offers]
+                      .sort((a, b) => {
+                        const aWon =
+                          a.status === "accepted" ||
+                          a.id === activeDetailReq.acceptedOfferId
+                            ? 1
+                            : 0;
+                        const bWon =
+                          b.status === "accepted" ||
+                          b.id === activeDetailReq.acceptedOfferId
+                            ? 1
+                            : 0;
+                        if (aWon !== bWon) return bWon - aWon;
+                        return a.offerPrice - b.offerPrice;
+                      })
+                      .map((offer) =>
+                        renderOfferCard(
+                          activeDetailReq,
+                          offer,
+                          Math.min(
+                            ...activeDetailReq.offers.map((o) => o.offerPrice)
+                          ),
+                          currentUser?.id === activeDetailReq.customerId
+                        )
+                      )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* POST BUYER REQUEST MODAL */}
       {postOpen && (
@@ -866,7 +1282,8 @@ export default function BuyerRequestsPage() {
                 {offerModalReq.title}
               </p>
               <p className="text-slate-500 mt-0.5">
-                Buyer Budget: <strong>{formatLKR(offerModalReq.budgetMax)}</strong> •{" "}
+                Buyer Budget:{" "}
+                <strong>{formatLKR(offerModalReq.budgetMax)}</strong> •{" "}
                 {offerModalReq.district}
               </p>
             </div>
@@ -943,7 +1360,9 @@ export default function BuyerRequestsPage() {
               disabled={submittingOffer}
               className="w-full py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
             >
-              {submittingOffer ? "Submitting Offer..." : "Send Live Offer to Buyer"}
+              {submittingOffer
+                ? "Submitting Offer..."
+                : "Send Live Offer to Buyer"}
             </button>
           </form>
         </div>
