@@ -46,6 +46,7 @@ import {
 } from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
+import { SellerFinanceDashboard } from "@/components/finance/SellerFinanceDashboard";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import {
@@ -78,7 +79,6 @@ const NEXT_STATUS: Record<OrderItemStatus, OrderItemStatus | null> = {
 const PRODUCTS_PER_PAGE = 8;
 const ORDERS_PER_PAGE = 6;
 const RETURNS_PER_PAGE = 6;
-const PAYOUTS_PER_PAGE = 6;
 
 export default function SellerCenterPage() {
   const {
@@ -87,7 +87,6 @@ export default function SellerCenterPage() {
     vendors,
     products,
     orders,
-    payouts,
     returnRequests,
     buyerRequests,
     submitBuyerOffer,
@@ -101,7 +100,6 @@ export default function SellerCenterPage() {
     updateReturnStatus,
     inspectReturnedStock,
     getVendorUnreadCount,
-    requestPayout,
     updateVendorStoreProfile,
   } = useMarketplace();
 
@@ -124,7 +122,6 @@ export default function SellerCenterPage() {
   const [returnsFilter, setReturnsFilter] = useState<
     "all" | "return" | "cancellation"
   >("all");
-  const [payoutsPage, setPayoutsPage] = useState(1);
 
   // Edit Product Modal State
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -207,12 +204,6 @@ export default function SellerCenterPage() {
   const [newWarranty, setNewWarranty] = useState("1 Year Seller Warranty");
   const [newFlash, setNewFlash] = useState(false);
 
-  // Payout Form State
-  const [payoutAmount, setPayoutAmount] = useState("");
-  const [bankName, setBankName] = useState("Commercial Bank of Ceylon");
-  const [accNumber, setAccNumber] = useState("");
-  const [accHolder, setAccHolder] = useState("");
-
   // Store Settings State
   const [editStoreName, setEditStoreName] = useState("");
   const [editTagline, setEditTagline] = useState("");
@@ -236,7 +227,6 @@ export default function SellerCenterPage() {
       setEditCity(vendor.city);
       setEditPhone(vendor.phone);
       setEditDesc(vendor.description);
-      setAccHolder(vendor.storeName);
     }
   }, [vendor]);
 
@@ -305,16 +295,6 @@ export default function SellerCenterPage() {
     () => buyerRequests.find((r) => r.id === sellerOfferReqId) || null,
     [buyerRequests, sellerOfferReqId]
   );
-
-  const vendorPayouts = useMemo(
-    () => payouts.filter((p) => p.vendorId === vendor?.id),
-    [payouts, vendor?.id]
-  );
-
-  const paginatedPayouts = useMemo(() => {
-    const start = (payoutsPage - 1) * PAYOUTS_PER_PAGE;
-    return vendorPayouts.slice(start, start + PAYOUTS_PER_PAGE);
-  }, [vendorPayouts, payoutsPage]);
 
   const totalOrderEarnings = vendorOrderItems
     .filter((x) => x.item.status !== "cancelled")
@@ -546,19 +526,6 @@ export default function SellerCenterPage() {
     }
   };
 
-  const handlePayoutSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!vendor) return;
-    await requestPayout({
-      vendorId: vendor.id,
-      amount: Number(payoutAmount) || 0,
-      bankName,
-      accountNumber: accNumber,
-      accountHolder: accHolder || vendor.storeName,
-    });
-    setPayoutAmount("");
-  };
-
   const handleSaveStore = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!vendor || savingStore) return;
@@ -742,7 +709,6 @@ export default function SellerCenterPage() {
                     setProductsPage(1);
                     setOrdersPage(1);
                     setReturnsPage(1);
-                    setPayoutsPage(1);
                   }}
                   className="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#38BDF8]"
                 >
@@ -1400,15 +1366,17 @@ export default function SellerCenterPage() {
                             )}
 
                             {rr.requestType === "return" && rr.status === "approved" && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void updateReturnStatus(rr.id, "refunded")
-                                }
-                                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
-                              >
-                                Mark Refunded
-                              </button>
+                              <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-extrabold">
+                                Approved • Awaiting SHODEPSO Admin Refund Release
+                              </span>
+                            )}
+                            {rr.requestType === "return" && rr.status === "refunded" && (
+                              <span className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold">
+                                Refunded by Admin
+                                {(rr.returnCommissionAmount || 0) > 0
+                                  ? ` • ${rr.returnCommissionRate || 5}% Fee (${formatLKR(rr.returnCommissionAmount || 0)})`
+                                  : ""}
+                              </span>
                             )}
                           </div>
                         </div>
@@ -1663,118 +1631,8 @@ export default function SellerCenterPage() {
           </div>
         )}
 
-        {/* PAYOUTS WITH PAGINATION */}
-        {activeTab === "payouts" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm space-y-4 h-fit">
-              <h2 className="text-base font-extrabold text-[#091322]">
-                Request Bank Payout
-              </h2>
-              <form onSubmit={handlePayoutSubmit} className="space-y-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Amount (LKR)
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    min={1000}
-                    value={payoutAmount}
-                    onChange={(e) => setPayoutAmount(e.target.value)}
-                    placeholder="25000"
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Bank
-                  </label>
-                  <select
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  >
-                    <option>Commercial Bank of Ceylon</option>
-                    <option>Sampath Bank</option>
-                    <option>Hatton National Bank (HNB)</option>
-                    <option>Bank of Ceylon (BOC)</option>
-                    <option>Nations Trust Bank (NTB)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Account Number
-                  </label>
-                  <input
-                    required
-                    value={accNumber}
-                    onChange={(e) => setAccNumber(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Account Holder Name
-                  </label>
-                  <input
-                    required
-                    value={accHolder}
-                    onChange={(e) => setAccHolder(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
-                >
-                  Submit Payout Request
-                </button>
-              </form>
-            </div>
-
-            <div className="lg:col-span-7 space-y-4">
-              <div className="rounded-3xl bg-white border border-slate-200/80 p-6 shadow-sm">
-                <h2 className="text-base font-extrabold text-[#091322] mb-4">
-                  Payout History ({vendorPayouts.length})
-                </h2>
-                <div className="space-y-3">
-                  {vendorPayouts.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No payouts requested yet.
-                    </p>
-                  ) : (
-                    paginatedPayouts.map((pay) => (
-                      <div
-                        key={pay.id}
-                        className="p-4 rounded-2xl border border-slate-100 bg-[#F9FCFE] flex items-center justify-between"
-                      >
-                        <div>
-                          <p className="text-sm font-extrabold text-[#091322] tabular-nums">
-                            {formatLKR(pay.amount)}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {pay.bankName} • {pay.accountNumber}
-                          </p>
-                        </div>
-                        <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
-                          {pay.status}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              <Pagination
-                currentPage={payoutsPage}
-                totalItems={vendorPayouts.length}
-                pageSize={PAYOUTS_PER_PAGE}
-                onPageChange={setPayoutsPage}
-                itemLabel="payouts"
-              />
-            </div>
-          </div>
-        )}
+        {/* ADVANCED STORE EARNINGS, 7-DAY ESCROW & PAYOUTS DASHBOARD */}
+        {activeTab === "payouts" && <SellerFinanceDashboard vendor={vendor} />}
 
         {/* SETTINGS (Store Logo Upload + Locked Store Name) */}
         {activeTab === "settings" && (

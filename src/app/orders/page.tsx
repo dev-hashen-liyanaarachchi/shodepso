@@ -4,9 +4,11 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BadgeCheck,
   CheckCircle2,
   Clock,
+  Loader2,
   MessageSquare,
   Package,
   RefreshCw,
@@ -14,6 +16,7 @@ import {
   ShieldAlert,
   Star,
   Truck,
+  Upload,
   X,
   XCircle,
 } from "lucide-react";
@@ -48,9 +51,13 @@ export default function OrdersTrackingPage() {
     getReturnDaysLeft,
     startVendorChat,
     startAdminComplaint,
+    reuploadBankSlip,
   } = useMarketplace();
   const [page, setPage] = useState(1);
   const [openingChatId, setOpeningChatId] = useState<string | null>(null);
+  const [reuploadingOrderId, setReuploadingOrderId] = useState<string | null>(
+    null
+  );
 
   // Action modal for Cancel, Return, or Admin Complaint
   const [actionModal, setActionModal] = useState<{
@@ -238,11 +245,19 @@ export default function OrdersTrackingPage() {
                           "px-3 py-1 rounded-full text-[11px] font-extrabold uppercase",
                           order.paymentStatus === "paid"
                             ? "bg-emerald-500/20 text-emerald-300"
+                            : order.paymentStatus === "rejected"
+                            ? "bg-rose-500/25 text-rose-200"
                             : "bg-[#22A8E3]/25 text-[#38BDF8]"
                         )}
                       >
                         {order.paymentMethod.replace("_", " ")} •{" "}
-                        {order.paymentStatus.replace("_", " ")}
+                        {order.paymentStatus === "paid"
+                          ? "Paid & Verified"
+                          : order.paymentStatus === "rejected"
+                          ? "Bank Slip Rejected"
+                          : order.paymentMethod === "cod"
+                          ? "COD Pending Collection"
+                          : order.paymentStatus.replace("_", " ")}
                       </span>
                       <span className="text-sm font-extrabold tabular-nums">
                         {formatLKR(order.total)}
@@ -267,6 +282,52 @@ export default function OrdersTrackingPage() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Rejected Bank Slip Alert + R2 Re-Upload Action */}
+                  {order.paymentMethod === "bank_transfer" &&
+                    order.paymentStatus === "rejected" && (
+                      <div className="px-6 py-3.5 bg-rose-50 border-b border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-start gap-2.5 text-xs text-rose-900">
+                          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="font-extrabold">
+                              Bank Transfer Slip Rejected by SHODEPSO Admin
+                            </p>
+                            <p className="text-rose-700 mt-0.5">
+                              {order.paymentRejectionReason ||
+                                "Please upload a clear, valid bank transfer receipt matching your order total."}
+                            </p>
+                          </div>
+                        </div>
+                        <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer shrink-0 w-fit">
+                          {reuploadingOrderId === order.id ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              Uploading...
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-3.5 h-3.5" />
+                              Re-Upload Bank Slip
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            className="hidden"
+                            disabled={reuploadingOrderId === order.id}
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setReuploadingOrderId(order.id);
+                              await reuploadBankSlip(order.id, file);
+                              setReuploadingOrderId(null);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                      </div>
+                    )}
 
                   <div className="divide-y divide-slate-100">
                     {order.items.map((item) => {

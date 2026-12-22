@@ -48,6 +48,7 @@ import {
 } from "recharts";
 import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
+import { AdminFinanceConsole } from "@/components/finance/AdminFinanceConsole";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import { useMarketplace } from "@/context/MarketplaceContext";
@@ -91,8 +92,8 @@ export default function AdminPanelPage() {
     toggleProductStageSpotlight,
     verifyOrderPayment,
     sellerCancelOrderItem,
-    updatePayoutStatus,
     updateReturnStatus,
+    processReturnRefund,
     inspectReturnedStock,
     adminUnreadCount,
     startAdminVendorChat,
@@ -122,8 +123,20 @@ export default function AdminPanelPage() {
     "all" | "cancellations" | "returns" | "payments"
   >("all");
   const [auditSearch, setAuditSearch] = useState("");
-  const [payoutsPage, setPayoutsPage] = useState(1);
   const PAGE_SIZE = 8;
+
+  // Admin Return Refund Modal (100% Customer Refund + 50% Commission Retention)
+  const [refundModal, setRefundModal] = useState<{
+    returnId: string;
+    orderNumber: string;
+    productTitle: string;
+    vendorName: string;
+    amount: number;
+    normalCommRate: number;
+  } | null>(null);
+  const [refundRef, setRefundRef] = useState("");
+  const [refundRetainRate, setRefundRetainRate] = useState("5");
+  const [refundBusy, setRefundBusy] = useState(false);
 
   // Admin Force-Cancel Modal State
   const [forceCancelModal, setForceCancelModal] = useState<{
@@ -158,6 +171,12 @@ export default function AdminPanelPage() {
   const [stageMode, setStageMode] = useState<LiveStageMode>(
     settings.stageDefaultMode || "spotlight"
   );
+  const [escrowDays, setEscrowDays] = useState(
+    String(settings.escrowHoldDays ?? 7)
+  );
+  const [returnCommShare, setReturnCommShare] = useState(
+    String(settings.returnCommissionShare ?? 50)
+  );
 
   useEffect(() => {
     setAnnouncement(settings.announcementText);
@@ -167,6 +186,8 @@ export default function AdminPanelPage() {
     setHero2(settings.heroTitleLine2);
     setHeroSub(settings.heroSubtitle);
     setStageMode(settings.stageDefaultMode || "spotlight");
+    setEscrowDays(String(settings.escrowHoldDays ?? 7));
+    setReturnCommShare(String(settings.returnCommissionShare ?? 50));
   }, [settings]);
 
   const pendingVendors = vendors.filter((v) => v.status === "pending");
@@ -175,8 +196,18 @@ export default function AdminPanelPage() {
   const pendingPayouts = payouts.filter((p) => p.status !== "paid");
   const pendingReturns = returnRequests.filter((r) => r.status === "pending");
   const awaitingBankOrders = orders.filter(
-    (o) => o.paymentStatus === "awaiting_verification"
+    (o) =>
+      o.paymentMethod === "bank_transfer" &&
+      o.paymentStatus === "awaiting_verification"
   );
+  const pendingCodOrdersCount = orders.filter(
+    (o) =>
+      o.paymentMethod === "cod" &&
+      o.paymentStatus !== "paid" &&
+      o.items.some((i) => i.status !== "cancelled")
+  ).length;
+  const financeActionCount =
+    pendingPayouts.length + awaitingBankOrders.length + pendingCodOrdersCount;
 
   const totalOrdersGMV = useMemo(
     () =>
@@ -303,6 +334,11 @@ export default function AdminPanelPage() {
       heroTitleLine2: hero2,
       heroSubtitle: heroSub,
       stageDefaultMode: stageMode,
+      escrowHoldDays: Math.max(1, Math.min(30, Number(escrowDays) || 7)),
+      returnCommissionShare: Math.max(
+        0,
+        Math.min(100, Number(returnCommShare) || 50)
+      ),
     });
   };
 
@@ -492,9 +528,9 @@ export default function AdminPanelPage() {
     },
     {
       id: "payouts",
-      label: "Payouts & Finance",
+      label: "Finance & Payouts",
       icon: Wallet,
-      badge: pendingPayouts.length,
+      badge: financeActionCount,
     },
     { id: "cms", label: "Storefront CMS", icon: Sliders },
   ];
@@ -1391,12 +1427,48 @@ export default function AdminPanelPage() {
                         {rr.requestType === "return" && rr.status === "approved" && (
                           <button
                             type="button"
-                            onClick={() => updateReturnStatus(rr.id, "refunded")}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold cursor-pointer"
+                            onClick={() => {
+                              const parentOrder = orders.find(
+                                (o) => o.id === rr.orderId
+                              );
+                              const oi = parentOrder?.items.find(
+                                (i) => i.id === rr.orderItemId
+                              );
+                              const normalRate =
+                                oi?.commissionRate ??
+                                rrVendor?.commissionRate ??
+                                settings.defaultCommissionRate;
+                              const share = settings.returnCommissionShare ?? 50;
+                              const defaultRetain =
+                                Math.round(((normalRate * share) / 100) * 100) /
+                                100;
+                              setRefundModal({
+                                returnId: rr.id,
+                                orderNumber: rr.orderNumber,
+                                productTitle: rr.productTitle,
+                                vendorName: rrVendor?.storeName || "Store",
+                                amount: rr.amount,
+                                normalCommRate: normalRate,
+                              });
+                              setRefundRetainRate(String(defaultRetain));
+                              setRefundRef("");
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer shadow-xs"
                           >
-                            Mark Refunded
+                            Process Refund (Admin)
                           </button>
                         )}
+                        {rr.requestType === "return" &&
+                          rr.status === "refunded" && (
+                            <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">
+                              Refunded • SHODEPSO Retained{" "}
+                              {rr.returnCommissionRate || 5}% (
+                              {formatLKR(rr.returnCommissionAmount || 0)})
+                              {rr.refundReference
+                                ? ` • ${rr.refundReference}`
+                                : ""}
+                            </span>
+                          )}
                       </div>
                     </div>
 
@@ -1624,67 +1696,8 @@ export default function AdminPanelPage() {
           </div>
         )}
 
-        {/* 5. PAYOUTS */}
-        {activeTab === "payouts" && (
-          <div className="space-y-4">
-          <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100">
-              <h2 className="text-base font-extrabold text-[#091322]">
-                Vendor Payout Requests ({payouts.length})
-              </h2>
-            </div>
-            {payouts.length === 0 ? (
-              <div className="p-10 text-center text-xs text-slate-500">
-                No payout requests yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {payouts
-                  .slice((payoutsPage - 1) * PAGE_SIZE, payoutsPage * PAGE_SIZE)
-                  .map((pay) => (
-                  <div
-                    key={pay.id}
-                    className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-sm font-extrabold text-[#091322]">
-                        {pay.vendorName} —{" "}
-                        <span className="text-[#0E89C2] tabular-nums">
-                          {formatLKR(pay.amount)}
-                        </span>
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {pay.bankName} • {pay.accountNumber} ({pay.accountHolder})
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-3 py-1 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
-                        {pay.status}
-                      </span>
-                      {pay.status !== "paid" && (
-                        <button
-                          type="button"
-                          onClick={() => updatePayoutStatus(pay.id, "paid")}
-                          className="px-4 py-2 rounded-xl shodepso-cyan-gradient text-white text-xs font-extrabold cursor-pointer"
-                        >
-                          Mark Paid
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <Pagination
-            currentPage={payoutsPage}
-            totalItems={payouts.length}
-            pageSize={PAGE_SIZE}
-            onPageChange={setPayoutsPage}
-            itemLabel="payouts"
-          />
-          </div>
-        )}
+        {/* 5. ADVANCED FINANCE, PAYMENT APPROVALS, ESCROW & PAYOUTS */}
+        {activeTab === "payouts" && <AdminFinanceConsole />}
 
         {/* 6. LIVE STOREFRONT CMS */}
         {activeTab === "cms" && (
@@ -1796,6 +1809,41 @@ export default function AdminPanelPage() {
               </select>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Escrow Hold Period After Delivery (Days)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={escrowDays}
+                  onChange={(e) => setEscrowDays(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-bold"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Default: 7 days (seller payout unlocks after return window)
+                </p>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Return Commission Retention Share (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={returnCommShare}
+                  onChange={(e) => setReturnCommShare(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-bold"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Default: 50% of normal commission (e.g. 10% → 5% retained on return)
+                </p>
+              </div>
+            </div>
+
             <button
               type="submit"
               className="px-6 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold shadow-lg shadow-[#22A8E3]/25 cursor-pointer"
@@ -1895,6 +1943,135 @@ export default function AdminPanelPage() {
                   Close
                 </button>
               </div>
+            </form>
+          </div>
+        )}
+
+        {/* ADMIN-ONLY RETURN REFUND & 5% COMMISSION RETENTION MODAL */}
+        {refundModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+              onClick={() => !refundBusy && setRefundModal(null)}
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (refundBusy) return;
+                setRefundBusy(true);
+                const parsedRate = Number(refundRetainRate);
+                const ok = await processReturnRefund(refundModal.returnId, {
+                  refundRef,
+                  customRetainRate: Number.isFinite(parsedRate)
+                    ? parsedRate
+                    : undefined,
+                });
+                setRefundBusy(false);
+                if (ok) {
+                  setRefundModal(null);
+                  setRefundRef("");
+                }
+              }}
+              className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-emerald-200 p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#091322]">
+                    Admin Refund Settlement
+                  </h3>
+                  <p className="text-[11px] text-emerald-700 font-bold">
+                    Daraz / Amazon Standard • 100% Buyer Refund
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => !refundBusy && setRefundModal(null)}
+                  className="p-1.5 rounded-xl bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[#F7FBFE] border border-slate-200 p-3.5 text-xs space-y-1.5">
+                <p className="font-extrabold text-[#091322]">
+                  {refundModal.orderNumber} — {refundModal.productTitle}
+                </p>
+                <p className="text-slate-500">
+                  Store: <strong>{refundModal.vendorName}</strong> (Normal
+                  Commission: {refundModal.normalCommRate}%)
+                </p>
+                <div className="pt-2 mt-1 border-t border-slate-200 grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase">
+                      Customer Refund (100%)
+                    </p>
+                    <p className="text-sm font-extrabold text-rose-600 tabular-nums">
+                      {formatLKR(refundModal.amount)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase">
+                      SHODEPSO Retained Fee
+                    </p>
+                    <p className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                      {formatLKR(
+                        Math.round(
+                          ((refundModal.amount *
+                            (Number(refundRetainRate) || 0)) /
+                            100) *
+                            100
+                        ) / 100
+                      )}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    SHODEPSO Retain Rate (%) *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={100}
+                    value={refundRetainRate}
+                    onChange={(e) => setRefundRetainRate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2 text-xs font-extrabold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Refund Bank / Txn Ref
+                  </label>
+                  <input
+                    value={refundRef}
+                    onChange={(e) => setRefundRef(e.target.value)}
+                    placeholder="e.g., REF-2026-4410"
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Customer receives <strong>100% ({formatLKR(refundModal.amount)})</strong>.
+                The retained <strong>{refundRetainRate || 0}%</strong> return handling
+                commission is credited to SHODEPSO revenue and deducted from{" "}
+                <strong>{refundModal.vendorName}</strong>&apos;s balance automatically.
+              </p>
+
+              <button
+                type="submit"
+                disabled={refundBusy}
+                className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+              >
+                {refundBusy
+                  ? "Processing Refund & Ledger..."
+                  : "Release Refund & Retain SHODEPSO Commission"}
+              </button>
             </form>
           </div>
         )}

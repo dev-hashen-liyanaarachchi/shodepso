@@ -102,7 +102,18 @@ export interface CartItem {
 }
 
 export type PaymentMethod = "cod" | "bank_transfer" | "card";
-export type PaymentStatus = "pending" | "paid" | "awaiting_verification";
+export type PaymentStatus =
+  | "pending"
+  | "paid"
+  | "awaiting_verification"
+  | "rejected"
+  | "refunded";
+export type EscrowStatus =
+  | "pending_payment"
+  | "in_escrow"
+  | "released"
+  | "refunded"
+  | "cancelled";
 export type OrderItemStatus =
   | "pending"
   | "confirmed"
@@ -128,6 +139,12 @@ export interface OrderItem {
   updatedAt?: string | null;
   cancelledByRole?: string | null;
   cancelledByName?: string | null;
+  escrowStatus?: EscrowStatus;
+  escrowReleaseAt?: string | null;
+  returnCommissionRate?: number;
+  returnCommissionAmount?: number;
+  refundedAmount?: number;
+  refundedAt?: string | null;
 }
 
 export interface Order {
@@ -140,6 +157,10 @@ export interface Order {
   shippingAddress: SavedAddress;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
+  paymentVerifiedAt?: string | null;
+  paymentReference?: string | null;
+  paymentRejectionReason?: string | null;
+  codCollectedAmount?: number | null;
   bankSlipR2Key?: string | null;
   bankSlipUrl?: string | null;
   subtotal: number;
@@ -160,6 +181,7 @@ export interface PayoutRequest {
   accountNumber: string;
   accountHolder: string;
   status: PayoutStatus;
+  referenceNo?: string | null;
   requestedAt: string;
   paidAt?: string | null;
 }
@@ -198,6 +220,37 @@ export interface ReturnRequest {
   inspectedAt?: string | null;
   inspectionNotes?: string | null;
   actorRole?: string | null;
+  actorName?: string | null;
+  refundReference?: string | null;
+  refundedAt?: string | null;
+  returnCommissionRate?: number;
+  returnCommissionAmount?: number;
+  createdAt: string;
+}
+
+export interface FinancialLedgerEntry {
+  id: string;
+  entryType:
+    | "payment_verified"
+    | "cod_collected"
+    | "bank_slip_rejected"
+    | "return_refund"
+    | "payout_requested"
+    | "payout_paid";
+  orderId?: string | null;
+  orderItemId?: string | null;
+  orderNumber?: string | null;
+  vendorId?: string | null;
+  vendorName?: string | null;
+  productId?: string | null;
+  productTitle?: string | null;
+  paymentMethod?: PaymentMethod | null;
+  grossAmount: number;
+  commissionAmount: number;
+  returnCommissionAmount: number;
+  sellerNetAmount: number;
+  referenceNo?: string | null;
+  notes?: string | null;
   actorName?: string | null;
   createdAt: string;
 }
@@ -301,4 +354,6 @@ export interface PlatformSettings {
   supportPhone: string;
   supportEmail: string;
   stageDefaultMode?: LiveStageMode;
+  escrowHoldDays?: number;
+  returnCommissionShare?: number;
 }

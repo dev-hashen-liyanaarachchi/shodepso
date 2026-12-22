@@ -17,11 +17,14 @@ import {
   BuyerRequestStatus,
   CartItem,
   Category,
+  EscrowStatus,
+  FinancialLedgerEntry,
   LiveStageMode,
   Order,
   OrderItem,
   OrderItemStatus,
   PaymentMethod,
+  PaymentStatus,
   PayoutRequest,
   PayoutStatus,
   PlatformSettings,
@@ -52,6 +55,8 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   supportPhone: "+94 77 123 4567",
   supportEmail: "support@shodepso.com",
   stageDefaultMode: "spotlight",
+  escrowHoldDays: 7,
+  returnCommissionShare: 50,
 };
 
 interface ToastItem {
@@ -152,6 +157,8 @@ interface MarketplaceContextValue {
   returnRequests: ReturnRequest[];
   auditLogs: AuditLogEntry[];
   refreshAuditLogs: () => Promise<void>;
+  financialLedger: FinancialLedgerEntry[];
+  refreshFinancialLedger: () => Promise<void>;
   buyerRequests: BuyerRequest[];
   refreshBuyerRequests: () => Promise<void>;
   createBuyerRequest: (input: {
@@ -288,7 +295,7 @@ interface MarketplaceContextValue {
     bankName: string;
     accountNumber: string;
     accountHolder: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   updateVendorStoreProfile: (
     vendorId: string,
     updates: Partial<
@@ -308,8 +315,25 @@ interface MarketplaceContextValue {
   moderateProduct: (productId: string, status: ProductStatus) => Promise<void>;
   toggleProductFlashDeal: (productId: string) => Promise<void>;
   toggleProductStageSpotlight: (productId: string) => Promise<void>;
-  verifyOrderPayment: (orderId: string) => Promise<void>;
-  updatePayoutStatus: (payoutId: string, status: PayoutStatus) => Promise<void>;
+  verifyOrderPayment: (
+    orderId: string,
+    options?: {
+      decision?: "approve" | "reject";
+      paymentRef?: string;
+      rejectionReason?: string;
+      collectedAmount?: number;
+    }
+  ) => Promise<boolean>;
+  reuploadBankSlip: (orderId: string, file: File) => Promise<boolean>;
+  processReturnRefund: (
+    returnId: string,
+    options?: { refundRef?: string; customRetainRate?: number }
+  ) => Promise<boolean>;
+  updatePayoutStatus: (
+    payoutId: string,
+    status: PayoutStatus,
+    referenceNo?: string
+  ) => Promise<boolean>;
   updateReturnStatus: (
     returnId: string,
     status: ReturnRequestStatus
@@ -420,7 +444,15 @@ function mapOrder(row: any): Order {
       postalCode: "",
     },
     paymentMethod: row.payment_method,
-    paymentStatus: row.payment_status,
+    paymentStatus: (row.payment_status as PaymentStatus) || "pending",
+    paymentVerifiedAt: row.payment_verified_at || null,
+    paymentReference: row.payment_reference || "",
+    paymentRejectionReason: row.payment_rejection_reason || "",
+    codCollectedAmount:
+      row.cod_collected_amount !== null &&
+      row.cod_collected_amount !== undefined
+        ? Number(row.cod_collected_amount)
+        : null,
     bankSlipR2Key: row.bank_slip_r2_key || null,
     bankSlipUrl: row.bank_slip_r2_key
       ? resolveMediaUrl(row.bank_slip_r2_key)
@@ -446,6 +478,12 @@ function mapOrder(row: any): Order {
       updatedAt: oi.updated_at || null,
       cancelledByRole: oi.cancelled_by_role || null,
       cancelledByName: oi.cancelled_by_name || null,
+      escrowStatus: (oi.escrow_status as EscrowStatus) || "pending_payment",
+      escrowReleaseAt: oi.escrow_release_at || null,
+      returnCommissionRate: Number(oi.return_commission_rate ?? 0),
+      returnCommissionAmount: Number(oi.return_commission_amount ?? 0),
+      refundedAmount: Number(oi.refunded_amount ?? 0),
+      refundedAt: oi.refunded_at || null,
     })),
   };
 }
@@ -469,6 +507,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [financialLedger, setFinancialLedger] = useState<
+    FinancialLedgerEntry[]
+  >([]);
   const [buyerRequests, setBuyerRequests] = useState<BuyerRequest[]>([]);
 
   // 100% Live Supabase user-owned state (ZERO localStorage!)
@@ -689,6 +730,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           supportEmail: s.support_email,
           stageDefaultMode:
             (s.stage_default_mode as LiveStageMode) || "spotlight",
+          escrowHoldDays: Number(s.escrow_hold_days ?? 7),
+          returnCommissionShare: Number(s.return_commission_share ?? 50),
         });
       }
 
@@ -741,6 +784,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
             accountNumber: String(p.account_number),
             accountHolder: String(p.account_holder),
             status: p.status as PayoutStatus,
+            referenceNo: p.reference_no ? String(p.reference_no) : null,
             requestedAt: String(p.requested_at || "").slice(0, 10),
             paidAt: p.paid_at ? String(p.paid_at).slice(0, 10) : null,
           }))
@@ -806,6 +850,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
               : "",
             actorRole: rr.actor_role ? String(rr.actor_role) : null,
             actorName: rr.actor_name ? String(rr.actor_name) : null,
+            refundReference: rr.refund_reference
+              ? String(rr.refund_reference)
+              : null,
+            refundedAt: rr.refunded_at ? String(rr.refunded_at) : null,
+            returnCommissionRate: Number(rr.return_commission_rate ?? 0),
+            returnCommissionAmount: Number(rr.return_commission_amount ?? 0),
             createdAt: String(rr.created_at || "").slice(0, 10),
           }))
         );
@@ -920,6 +970,50 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     },
     [supabase, currentUser, refreshAuditLogs]
   );
+
+  const refreshFinancialLedger = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("financial_ledger")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(300);
+    if (!error && data) {
+      setFinancialLedger(
+        data.map((row: Record<string, unknown>) => ({
+          id: String(row.id),
+          entryType:
+            (row.entry_type as FinancialLedgerEntry["entryType"]) ||
+            "payment_verified",
+          orderId: row.order_id ? String(row.order_id) : null,
+          orderItemId: row.order_item_id ? String(row.order_item_id) : null,
+          orderNumber: row.order_number ? String(row.order_number) : null,
+          vendorId: row.vendor_id ? String(row.vendor_id) : null,
+          vendorName: row.vendor_name ? String(row.vendor_name) : null,
+          productId: row.product_id ? String(row.product_id) : null,
+          productTitle: row.product_title ? String(row.product_title) : null,
+          paymentMethod: row.payment_method
+            ? (String(row.payment_method) as PaymentMethod)
+            : null,
+          grossAmount: Number(row.gross_amount ?? 0),
+          commissionAmount: Number(row.commission_amount ?? 0),
+          returnCommissionAmount: Number(row.return_commission_amount ?? 0),
+          sellerNetAmount: Number(row.seller_net_amount ?? 0),
+          referenceNo: row.reference_no ? String(row.reference_no) : "",
+          notes: row.notes ? String(row.notes) : "",
+          actorName: row.actor_name ? String(row.actor_name) : "System",
+          createdAt: String(row.created_at || ""),
+        }))
+      );
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    if (currentUser?.role === "admin" || currentUser?.role === "vendor") {
+      void refreshFinancialLedger();
+    } else {
+      setFinancialLedger([]);
+    }
+  }, [currentUser?.role, refreshFinancialLedger]);
 
   useEffect(() => {
     if (currentUser?.role === "admin") {
@@ -2524,10 +2618,59 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return convId;
   };
 
+  const processReturnRefund = async (
+    returnId: string,
+    options?: { refundRef?: string; customRetainRate?: number }
+  ): Promise<boolean> => {
+    if (currentUser?.role !== "admin") {
+      notify(
+        "Only SHODEPSO Super Admin can process customer refunds.",
+        "warning"
+      );
+      return false;
+    }
+
+    const { data, error } = await supabase.rpc("admin_process_return_refund", {
+      target_return_id: returnId,
+      refund_ref: options?.refundRef?.trim() || "",
+      custom_retain_rate:
+        options?.customRetainRate !== undefined
+          ? options.customRetainRate
+          : null,
+    });
+
+    if (error) {
+      notify(error.message, "warning");
+      return false;
+    }
+
+    const res = (data || {}) as {
+      refunded_amount?: number;
+      return_commission_rate?: number;
+      return_commission_amount?: number;
+    };
+
+    await Promise.all([
+      refreshData(),
+      refreshFinancialLedger(),
+      refreshAuditLogs(),
+    ]);
+    notify(
+      `100% Customer Refund processed (Rs. ${Number(res.refunded_amount || 0).toLocaleString()}). SHODEPSO retained ${res.return_commission_rate ?? 5}% return commission (Rs. ${Number(res.return_commission_amount || 0).toLocaleString()}).`,
+      "success"
+    );
+    return true;
+  };
+
   const updateReturnStatus = async (
     returnId: string,
     status: ReturnRequestStatus
   ) => {
+    if (status === "refunded") {
+      await processReturnRefund(returnId);
+      return;
+    }
+
     const target = returnRequests.find((r) => r.id === returnId);
     const targetVendor = target
       ? vendors.find((v) => v.id === target.vendorId)
@@ -3056,24 +3199,22 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     bankName: string;
     accountNumber: string;
     accountHolder: string;
-  }) => {
-    const vendor = vendors.find((v) => v.id === data.vendorId);
-    const { error } = await supabase.from("payouts").insert({
-      vendor_id: data.vendorId,
-      vendor_name: vendor?.storeName || "Seller",
-      amount: data.amount,
-      bank_name: data.bankName,
-      account_number: data.accountNumber,
-      account_holder: data.accountHolder,
-      status: "pending",
+  }): Promise<boolean> => {
+    const { error } = await supabase.rpc("request_vendor_payout", {
+      target_vendor_id: data.vendorId,
+      req_amount: data.amount,
+      p_bank_name: data.bankName,
+      p_account_number: data.accountNumber,
+      p_account_holder: data.accountHolder,
     });
 
     if (error) {
       notify(error.message, "warning");
-      return;
+      return false;
     }
-    await refreshData();
-    notify("Payout request submitted!", "success");
+    await Promise.all([refreshData(), refreshFinancialLedger()]);
+    notify("Payout request submitted from available balance!", "success");
+    return true;
   };
 
   const updateVendorStoreProfile = async (
@@ -3269,41 +3410,107 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     );
   };
 
-  const verifyOrderPayment = async (orderId: string) => {
-    const { error } = await supabase
-      .from("orders")
-      .update({ payment_status: "paid" })
-      .eq("id", orderId);
+  const verifyOrderPayment = async (
+    orderId: string,
+    options?: {
+      decision?: "approve" | "reject";
+      paymentRef?: string;
+      rejectionReason?: string;
+      collectedAmount?: number;
+    }
+  ): Promise<boolean> => {
+    if (currentUser?.role !== "admin") {
+      notify(
+        "Only SHODEPSO Super Admin can verify payments or collect COD.",
+        "warning"
+      );
+      return false;
+    }
+
+    const decision = options?.decision || "approve";
+    const { error } = await supabase.rpc("admin_verify_order_payment", {
+      target_order_id: orderId,
+      decision,
+      payment_ref: options?.paymentRef?.trim() || "",
+      rejection_reason: options?.rejectionReason?.trim() || "",
+      collected_amount:
+        options?.collectedAmount !== undefined ? options.collectedAmount : null,
+    });
+
     if (error) {
       notify(error.message, "warning");
-      return;
+      return false;
     }
-    const targetOrder = orders.find((o) => o.id === orderId);
-    void recordAudit({
-      action: "payment_verified",
-      entityType: "order",
-      entityId: orderId,
-      orderNumber: targetOrder?.orderNumber || null,
-      summary: `Verified payment and marked order ${targetOrder?.orderNumber || orderId} as PAID`,
-    });
-    await refreshData();
-    notify("Payment verified & marked PAID!", "success");
+
+    await Promise.all([
+      refreshData(),
+      refreshFinancialLedger(),
+      refreshAuditLogs(),
+    ]);
+    notify(
+      decision === "approve"
+        ? "Payment verified & logged to live Financial Ledger!"
+        : "Bank transfer slip rejected — customer can re-upload a clear receipt.",
+      decision === "approve" ? "success" : "info"
+    );
+    return true;
   };
 
-  const updatePayoutStatus = async (payoutId: string, status: PayoutStatus) => {
-    const { error } = await supabase
-      .from("payouts")
-      .update({
-        status,
-        paid_at: status === "paid" ? new Date().toISOString() : null,
-      })
-      .eq("id", payoutId);
+  const reuploadBankSlip = async (
+    orderId: string,
+    file: File
+  ): Promise<boolean> => {
+    if (!currentUser) return false;
+    try {
+      const uploaded = await uploadFileToR2(file, "bank-slips", orderId);
+      const { error } = await supabase.rpc("customer_reupload_bank_slip", {
+        target_order_id: orderId,
+        new_slip_r2_key: uploaded.key,
+      });
+      if (error) {
+        notify(error.message, "warning");
+        return false;
+      }
+      await refreshData();
+      notify(
+        "New bank slip uploaded to R2! Awaiting SHODEPSO Admin verification.",
+        "success"
+      );
+      return true;
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Bank slip upload failed",
+        "warning"
+      );
+      return false;
+    }
+  };
+
+  const updatePayoutStatus = async (
+    payoutId: string,
+    status: PayoutStatus,
+    referenceNo?: string
+  ): Promise<boolean> => {
+    if (currentUser?.role !== "admin") {
+      notify("Only SHODEPSO Super Admin can update payouts.", "warning");
+      return false;
+    }
+    const { error } = await supabase.rpc("admin_update_payout", {
+      target_payout_id: payoutId,
+      new_status: status,
+      transfer_ref: referenceNo?.trim() || "",
+    });
     if (error) {
       notify(error.message, "warning");
-      return;
+      return false;
     }
-    await refreshData();
+    await Promise.all([
+      refreshData(),
+      refreshFinancialLedger(),
+      refreshAuditLogs(),
+    ]);
     notify(`Payout marked ${status.toUpperCase()}`, "success");
+    return true;
   };
 
   const updatePlatformSettings = async (updates: Partial<PlatformSettings>) => {
@@ -3324,6 +3531,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       payload.hero_subtitle = updates.heroSubtitle;
     if (updates.stageDefaultMode !== undefined)
       payload.stage_default_mode = updates.stageDefaultMode;
+    if (updates.escrowHoldDays !== undefined)
+      payload.escrow_hold_days = updates.escrowHoldDays;
+    if (updates.returnCommissionShare !== undefined)
+      payload.return_commission_share = updates.returnCommissionShare;
 
     const { error } = await supabase
       .from("platform_settings")
@@ -3361,6 +3572,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         returnRequests,
         auditLogs,
         refreshAuditLogs,
+        financialLedger,
+        refreshFinancialLedger,
         buyerRequests,
         refreshBuyerRequests,
         createBuyerRequest,
@@ -3422,6 +3635,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         toggleProductFlashDeal,
         toggleProductStageSpotlight,
         verifyOrderPayment,
+        reuploadBankSlip,
+        processReturnRefund,
         updatePayoutStatus,
         updateReturnStatus,
         inspectReturnedStock,
