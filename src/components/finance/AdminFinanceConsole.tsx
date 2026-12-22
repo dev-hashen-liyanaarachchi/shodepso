@@ -1212,10 +1212,10 @@ export function AdminFinanceConsole() {
                 <tr>
                   <th className="px-5 py-3.5">Store</th>
                   <th className="px-3 py-3.5 text-right">Gross Collected</th>
-                  <th className="px-3 py-3.5 text-right">Sales Comm</th>
-                  <th className="px-3 py-3.5 text-right">Return 5% Fee</th>
+                  <th className="px-3 py-3.5 text-right">Sales Comm (To SHODEPSO)</th>
+                  <th className="px-3 py-3.5 text-right">Return 5% (To SHODEPSO)</th>
                   <th className="px-3 py-3.5 text-right">Refunds</th>
-                  <th className="px-3 py-3.5 text-right">Seller Net</th>
+                  <th className="px-3 py-3.5 text-right">Seller Net Payable</th>
                   <th className="px-3 py-3.5 text-right">In Transit</th>
                   <th className="px-3 py-3.5 text-right">Return Frozen</th>
                   <th className="px-3 py-3.5 text-right">{holdDays}d Escrow</th>
@@ -1253,7 +1253,7 @@ export function AdminFinanceConsole() {
                     <td className="px-3 py-3.5 text-right font-extrabold text-[#0E89C2] tabular-nums">
                       {formatLKR(st.normalCommission)}
                     </td>
-                    <td className="px-3 py-3.5 text-right font-extrabold text-emerald-700 tabular-nums">
+                    <td className="px-3 py-3.5 text-right font-extrabold text-[#0E89C2] tabular-nums">
                       {formatLKR(st.returnRetentionCommission)}
                     </td>
                     <td className="px-3 py-3.5 text-right font-bold text-rose-600 tabular-nums">
@@ -1269,7 +1269,20 @@ export function AdminFinanceConsole() {
                       {formatLKR(st.returnFrozenBalance)}
                     </td>
                     <td className="px-3 py-3.5 text-right font-bold text-amber-700 tabular-nums">
-                      {formatLKR(st.inEscrowBalance)}
+                      <p>{formatLKR(st.inEscrowBalance)}</p>
+                      {st.returnRetentionCommission > 0 &&
+                        st.inEscrowBalance > 0 && (
+                          <p className="text-[10px] font-bold text-slate-500">
+                            Net unlock:{" "}
+                            {formatLKR(
+                              Math.max(
+                                0,
+                                st.inEscrowBalance -
+                                  st.returnRetentionCommission
+                              )
+                            )}
+                          </p>
+                        )}
                     </td>
                     <td className="px-3 py-3.5 text-right font-extrabold text-emerald-700 tabular-nums">
                       {formatLKR(st.availableToWithdraw)}

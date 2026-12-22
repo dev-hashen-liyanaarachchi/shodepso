@@ -332,11 +332,18 @@ export function SellerFinanceDashboard({ vendor }: { vendor: Vendor }) {
             <Lock className="w-4 h-4 text-amber-600" />
           </div>
           <p className="text-xl font-extrabold text-amber-700 mt-2 tabular-nums">
-            {formatLKR(storeSummary.inEscrowBalance)}
+            {formatLKR(
+              Math.max(
+                0,
+                storeSummary.inEscrowBalance -
+                  storeSummary.returnRetentionCommission
+              )
+            )}
           </p>
           <p className="text-[10px] text-slate-500 mt-1">
-            In Transit: {formatLKR(storeSummary.inTransitBalance)} • Frozen:{" "}
-            {formatLKR(storeSummary.returnFrozenBalance)}
+            {storeSummary.returnRetentionCommission > 0
+              ? `Gross ${formatLKR(storeSummary.inEscrowBalance)} − ${formatLKR(storeSummary.returnRetentionCommission)} return fees`
+              : `In Transit: ${formatLKR(storeSummary.inTransitBalance)} • Frozen: ${formatLKR(storeSummary.returnFrozenBalance)}`}
           </p>
         </div>
 
