@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowRight,
   BadgeCheck,
   Banknote,
@@ -13,8 +14,10 @@ import {
   Lock,
   Package,
   ShieldCheck,
+  Sparkles,
   Truck,
   Upload,
+  X,
 } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
 import { useMarketplace } from "@/context/MarketplaceContext";
@@ -38,6 +41,7 @@ export default function CheckoutPage() {
     getProductById,
     getVendorById,
     placeOrder,
+    notify,
   } = useMarketplace();
 
   const [customerName, setCustomerName] = useState("");
@@ -49,6 +53,8 @@ export default function CheckoutPage() {
   const [postalCode, setPostalCode] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [bankSlipFile, setBankSlipFile] = useState<File | null>(null);
+  const [bankSlipPreview, setBankSlipPreview] = useState<string | null>(null);
+  const [bankSlipError, setBankSlipError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
@@ -96,6 +102,27 @@ export default function CheckoutPage() {
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0 || submitting) return;
+
+    if (paymentMethod === "card") {
+      notify(
+        "Card / PayHere online payments are coming soon. Please select Cash on Delivery or Bank Transfer.",
+        "warning"
+      );
+      return;
+    }
+
+    if (paymentMethod === "bank_transfer" && !bankSlipFile) {
+      setBankSlipError(
+        "Please upload your Bank Transfer slip (image or PDF) before placing your order."
+      );
+      notify(
+        "Bank slip is required! Please upload your transfer receipt first.",
+        "warning"
+      );
+      return;
+    }
+
+    setBankSlipError("");
     setSubmitting(true);
     const order = await placeOrder({
       customerName,
@@ -232,8 +259,8 @@ export default function CheckoutPage() {
             Secure Multi-Vendor Checkout
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Islandwide delivery with Cash on Delivery, Bank Transfer (R2 Receipt
-            Upload), or Card Payment
+            Islandwide delivery with Cash on Delivery or Bank Transfer (R2
+            Receipt Upload) — Card Payments Coming Soon
           </p>
         </div>
 
@@ -367,34 +394,51 @@ export default function CheckoutPage() {
                       title: "Cash on Delivery",
                       sub: "Pay courier at doorstep",
                       icon: Banknote,
+                      comingSoon: false,
                     },
                     {
                       id: "bank_transfer" as const,
                       title: "Bank Transfer",
-                      sub: "Upload slip to R2",
+                      sub: "Bank slip upload required",
                       icon: Building2,
+                      comingSoon: false,
                     },
                     {
                       id: "card" as const,
                       title: "Card / PayHere",
                       sub: "Visa, Mastercard, LankaQR",
                       icon: CreditCard,
+                      comingSoon: true,
                     },
                   ].map((method) => {
                     const Icon = method.icon;
-                    const active = paymentMethod === method.id;
+                    const active =
+                      !method.comingSoon && paymentMethod === method.id;
                     return (
                       <button
                         key={method.id}
                         type="button"
-                        onClick={() => setPaymentMethod(method.id)}
+                        disabled={method.comingSoon}
+                        onClick={() => {
+                          if (method.comingSoon) return;
+                          setPaymentMethod(method.id);
+                          setBankSlipError("");
+                        }}
                         className={cn(
-                          "p-4 rounded-2xl border-2 text-left transition-all cursor-pointer",
-                          active
-                            ? "border-[#22A8E3] bg-[#EFF8FD]"
-                            : "border-slate-200 hover:border-slate-300 bg-white"
+                          "relative p-4 rounded-2xl border-2 text-left transition-all",
+                          method.comingSoon
+                            ? "border-slate-200 bg-slate-50/80 opacity-70 cursor-not-allowed"
+                            : active
+                            ? "border-[#22A8E3] bg-[#EFF8FD] cursor-pointer"
+                            : "border-slate-200 hover:border-slate-300 bg-white cursor-pointer"
                         )}
                       >
+                        {method.comingSoon && (
+                          <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#091322] text-[#38BDF8] text-[9px] font-extrabold uppercase tracking-wider">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            Coming Soon
+                          </span>
+                        )}
                         <Icon
                           className={cn(
                             "w-5 h-5 mb-2",
@@ -405,7 +449,9 @@ export default function CheckoutPage() {
                           {method.title}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          {method.sub}
+                          {method.comingSoon
+                            ? "Online card gateway launching soon"
+                            : method.sub}
                         </p>
                       </button>
                     );
@@ -413,34 +459,113 @@ export default function CheckoutPage() {
                 </div>
 
                 {paymentMethod === "bank_transfer" && (
-                  <div className="rounded-2xl bg-[#F7FBFE] border border-[#22A8E3]/25 p-4 space-y-3">
-                    <div className="text-xs space-y-1 text-slate-700">
-                      <p className="font-extrabold text-[#091322]">
-                        SHODEPSO Escrow Bank Account
-                      </p>
-                      <p>Commercial Bank of Ceylon — Kollupitiya Branch</p>
-                      <p>
-                        Account No: <span className="font-extrabold">1000849201</span>{" "}
-                        • Name:{" "}
-                        <span className="font-bold">SHODEPSO Marketplace</span>
-                      </p>
-                    </div>
-                    <label className="flex items-center justify-center gap-2 border-2 border-dashed border-[#22A8E3]/40 rounded-xl p-4 bg-white cursor-pointer hover:bg-[#EFF8FD] transition-colors">
-                      <Upload className="w-4 h-4 text-[#22A8E3]" />
-                      <span className="text-xs font-bold text-[#091322]">
-                        {bankSlipFile
-                          ? bankSlipFile.name
-                          : "Upload Transfer Receipt (Uploads to Cloudflare R2)"}
+                  <div
+                    className={cn(
+                      "rounded-2xl border p-4 space-y-3 transition-colors",
+                      bankSlipError
+                        ? "bg-rose-50/60 border-rose-300"
+                        : "bg-[#F7FBFE] border-[#22A8E3]/25"
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="text-xs space-y-1 text-slate-700">
+                        <p className="font-extrabold text-[#091322]">
+                          SHODEPSO Escrow Bank Account
+                        </p>
+                        <p>Commercial Bank of Ceylon — Kollupitiya Branch</p>
+                        <p>
+                          Account No:{" "}
+                          <span className="font-extrabold">1000849201</span> •
+                          Name:{" "}
+                          <span className="font-bold">SHODEPSO Marketplace</span>
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold uppercase shrink-0">
+                        Slip Required *
                       </span>
-                      <input
-                        type="file"
-                        accept="image/*,application/pdf"
-                        className="hidden"
-                        onChange={(e) =>
-                          setBankSlipFile(e.target.files?.[0] || null)
-                        }
-                      />
-                    </label>
+                    </div>
+
+                    {bankSlipFile ? (
+                      <div className="flex items-center justify-between gap-3 rounded-xl bg-white border border-emerald-300 p-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {bankSlipPreview ? (
+                            <img
+                              src={bankSlipPreview}
+                              alt="Bank slip preview"
+                              className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                              <CheckCircle2 className="w-5 h-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-emerald-700">
+                              ✓ Bank Receipt Attached
+                            </p>
+                            <p className="text-[11px] text-slate-600 truncate">
+                              {bankSlipFile.name}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBankSlipFile(null);
+                            setBankSlipPreview(null);
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                          title="Remove bank slip"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label
+                        className={cn(
+                          "flex flex-col items-center justify-center gap-1.5 border-2 border-dashed rounded-xl p-4 bg-white cursor-pointer hover:bg-[#EFF8FD] transition-colors text-center",
+                          bankSlipError
+                            ? "border-rose-400"
+                            : "border-[#22A8E3]/40"
+                        )}
+                      >
+                        <Upload
+                          className={cn(
+                            "w-5 h-5",
+                            bankSlipError ? "text-rose-500" : "text-[#22A8E3]"
+                          )}
+                        />
+                        <span className="text-xs font-extrabold text-[#091322]">
+                          Click to Upload Bank Transfer Receipt *
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          PNG, JPG or PDF • Verified by SHODEPSO Admin via
+                          Cloudflare R2
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null;
+                            setBankSlipFile(f);
+                            setBankSlipPreview(
+                              f && f.type.startsWith("image/")
+                                ? URL.createObjectURL(f)
+                                : null
+                            );
+                            if (f) setBankSlipError("");
+                          }}
+                        />
+                      </label>
+                    )}
+
+                    {bankSlipError && (
+                      <p className="text-xs font-bold text-rose-700 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        {bankSlipError}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

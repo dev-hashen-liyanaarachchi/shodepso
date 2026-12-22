@@ -1866,6 +1866,22 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       return null;
     }
 
+    if (input.paymentMethod === "card") {
+      notify(
+        "Card / PayHere online payments are coming soon. Please choose Cash on Delivery or Bank Transfer.",
+        "warning"
+      );
+      return null;
+    }
+
+    if (input.paymentMethod === "bank_transfer" && !input.bankSlipFile) {
+      notify(
+        "Please upload your Bank Transfer receipt slip before placing your order.",
+        "warning"
+      );
+      return null;
+    }
+
     const orderId = crypto.randomUUID();
     const orderNumber = `SHD-${new Date().getFullYear()}-${Math.floor(
       1000 + Math.random() * 9000
@@ -1935,9 +1951,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const total = subtotal + input.shippingFee;
 
     const paymentStatus =
-      input.paymentMethod === "card"
-        ? "paid"
-        : input.paymentMethod === "bank_transfer"
+      input.paymentMethod === "bank_transfer"
         ? "awaiting_verification"
         : "pending";
 
