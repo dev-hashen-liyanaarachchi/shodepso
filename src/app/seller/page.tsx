@@ -44,6 +44,7 @@ import {
   specsRecordToRows,
   type SpecRow,
 } from "@/components/product/SpecsBuilder";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import {
@@ -715,22 +716,23 @@ export default function SellerCenterPage() {
                 Active Store
               </label>
               {accessibleVendors.length > 1 ? (
-                <select
+                <CustomSelect
                   value={vendor.id}
-                  onChange={(e) => {
-                    setSelectedVendorId(e.target.value);
+                  onChange={(val) => {
+                    setSelectedVendorId(val);
                     setProductsPage(1);
                     setOrdersPage(1);
                     setReturnsPage(1);
                   }}
-                  className="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#38BDF8]"
-                >
-                  {accessibleVendors.map((v) => (
-                    <option key={v.id} value={v.id} className="text-[#091322]">
-                      {v.storeName} ({v.status})
-                    </option>
-                  ))}
-                </select>
+                  variant="dark"
+                  size="sm"
+                  className="w-full"
+                  options={accessibleVendors.map((v) => ({
+                    value: v.id,
+                    label: v.storeName,
+                    sublabel: v.status,
+                  }))}
+                />
               ) : (
                 <p className="text-sm font-extrabold text-white truncate">
                   {vendor.storeName}
@@ -1882,24 +1884,23 @@ export default function SellerCenterPage() {
                   <label className="text-xs font-bold text-slate-600 block mb-1">
                     Attach Catalog Product (Optional)
                   </label>
-                  <select
+                  <CustomSelect
                     value={sellerOfferProdId}
-                    onChange={(e) => {
-                      setSellerOfferProdId(e.target.value);
-                      const p = vendorProducts.find(
-                        (x) => x.id === e.target.value
-                      );
+                    onChange={(pid) => {
+                      setSellerOfferProdId(pid);
+                      const p = vendorProducts.find((x) => x.id === pid);
                       if (p) setSellerOfferPrice(String(p.price));
                     }}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2 text-xs font-semibold"
-                  >
-                    <option value="">-- Custom Offer --</option>
-                    {vendorProducts.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title} ({formatLKR(p.price)})
-                      </option>
-                    ))}
-                  </select>
+                    className="w-full"
+                    options={[
+                      { value: "", label: "Custom Offer (No Catalog Link)" },
+                      ...vendorProducts.map((p) => ({
+                        value: p.id,
+                        label: p.title,
+                        sublabel: formatLKR(p.price),
+                      })),
+                    ]}
+                  />
                 </div>
               )}
               <div>
@@ -2138,17 +2139,15 @@ export default function SellerCenterPage() {
                   <label className="text-xs font-bold text-slate-600 block mb-1">
                     Category
                   </label>
-                  <select
+                  <CustomSelect
                     value={epCat}
-                    onChange={(e) => setEpCat(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.slug}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setEpCat}
+                    className="w-full"
+                    options={categories.map((c) => ({
+                      value: c.slug,
+                      label: c.name,
+                    }))}
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">
@@ -2353,26 +2352,32 @@ export default function SellerCenterPage() {
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">
                       Shipping Mode
                     </label>
-                    <select
+                    <CustomSelect
                       value={epShipType}
-                      onChange={(e) =>
-                        setEpShipType(e.target.value as ProductShippingType)
+                      onChange={(val) =>
+                        setEpShipType(val as ProductShippingType)
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
-                    >
-                      <option value="standard">
-                        Standard Courier (District + Weight)
-                      </option>
-                      <option value="free">
-                        Free Shipping (Seller Sponsored)
-                      </option>
-                      <option value="flat">
-                        Custom Flat Delivery Fee (Heavy / Special)
-                      </option>
-                      <option value="digital">
-                        Digital / Service (Rs. 0 — No Courier)
-                      </option>
-                    </select>
+                      variant="white"
+                      className="w-full"
+                      options={[
+                        {
+                          value: "standard",
+                          label: "Standard Courier (District + Weight)",
+                        },
+                        {
+                          value: "free",
+                          label: "Free Shipping (Seller Sponsored)",
+                        },
+                        {
+                          value: "flat",
+                          label: "Custom Flat Delivery Fee",
+                        },
+                        {
+                          value: "digital",
+                          label: "Digital / Service (Rs. 0)",
+                        },
+                      ]}
+                    />
                   </div>
 
                   {epShipType === "standard" && (
@@ -2682,17 +2687,15 @@ export default function SellerCenterPage() {
                   <label className="text-xs font-bold text-slate-600 block mb-1">
                     Category
                   </label>
-                  <select
+                  <CustomSelect
                     value={newCat}
-                    onChange={(e) => setNewCat(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.slug}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setNewCat}
+                    className="w-full"
+                    options={categories.map((c) => ({
+                      value: c.slug,
+                      label: c.name,
+                    }))}
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">
@@ -2898,26 +2901,32 @@ export default function SellerCenterPage() {
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">
                       Shipping Mode
                     </label>
-                    <select
+                    <CustomSelect
                       value={newShipType}
-                      onChange={(e) =>
-                        setNewShipType(e.target.value as ProductShippingType)
+                      onChange={(val) =>
+                        setNewShipType(val as ProductShippingType)
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
-                    >
-                      <option value="standard">
-                        Standard Courier (District + Weight)
-                      </option>
-                      <option value="free">
-                        Free Shipping (Seller Sponsored)
-                      </option>
-                      <option value="flat">
-                        Custom Flat Delivery Fee (Heavy / Special)
-                      </option>
-                      <option value="digital">
-                        Digital / Service (Rs. 0 — No Courier)
-                      </option>
-                    </select>
+                      variant="white"
+                      className="w-full"
+                      options={[
+                        {
+                          value: "standard",
+                          label: "Standard Courier (District + Weight)",
+                        },
+                        {
+                          value: "free",
+                          label: "Free Shipping (Seller Sponsored)",
+                        },
+                        {
+                          value: "flat",
+                          label: "Custom Flat Delivery Fee",
+                        },
+                        {
+                          value: "digital",
+                          label: "Digital / Service (Rs. 0)",
+                        },
+                      ]}
+                    />
                   </div>
 
                   {newShipType === "standard" && (

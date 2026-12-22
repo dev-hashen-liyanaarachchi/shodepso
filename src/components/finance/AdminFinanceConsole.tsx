@@ -38,6 +38,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import {
@@ -544,36 +545,44 @@ export function AdminFinanceConsole() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <CustomSelect
               value={storeFilter}
-              onChange={(e) => {
-                setStoreFilter(e.target.value);
+              onChange={(val) => {
+                setStoreFilter(val);
                 setProductsPage(1);
                 setPayoutsPage(1);
                 setLedgerPage(1);
               }}
-              className="rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-1.5 text-xs font-bold text-[#091322]"
-            >
-              <option value="all">All Verified Stores ({vendors.length})</option>
-              {vendors.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.storeName} ({v.commissionRate}%)
-                </option>
-              ))}
-            </select>
+              size="sm"
+              className="min-w-[180px]"
+              options={[
+                {
+                  value: "all",
+                  label: `All Verified Stores (${vendors.length})`,
+                },
+                ...vendors.map((v) => ({
+                  value: v.id,
+                  label: v.storeName,
+                  sublabel: `Tier ${v.commissionRate}%`,
+                })),
+              ]}
+            />
 
-            <select
+            <CustomSelect
               value={methodFilter}
-              onChange={(e) =>
-                setMethodFilter(e.target.value as "all" | PaymentMethod)
+              onChange={(val) =>
+                setMethodFilter(val as "all" | PaymentMethod)
               }
-              className="rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-1.5 text-xs font-bold text-[#091322]"
-            >
-              <option value="all">All Payment Channels</option>
-              <option value="cod">Cash on Delivery (COD)</option>
-              <option value="bank_transfer">Bank Transfer (Slip)</option>
-              <option value="card">Card Payment</option>
-            </select>
+              size="sm"
+              align="right"
+              className="min-w-[175px]"
+              options={[
+                { value: "all", label: "All Payment Channels" },
+                { value: "cod", label: "Cash on Delivery (COD)" },
+                { value: "bank_transfer", label: "Bank Transfer (Slip)" },
+                { value: "card", label: "Card Payment" },
+              ]}
+            />
           </div>
         </div>
       </div>

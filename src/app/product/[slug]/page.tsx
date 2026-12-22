@@ -21,6 +21,7 @@ import {
 import { StoreShell } from "@/components/layout/StoreShell";
 import { ProductOverviewRenderer } from "@/components/product/ProductOverviewRenderer";
 import { ProductCard } from "@/components/store/ProductCard";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import {
   calculateProductShipping,
@@ -347,20 +348,18 @@ export default function ProductDetailPage() {
                 </span>
               </div>
               {!shippingEst.isDigital && (
-                <div className="relative">
-                  <MapPin className="w-3.5 h-3.5 text-[#22A8E3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <select
-                    value={district}
-                    onChange={(e) => setDistrict(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 pl-8 pr-3 py-2 text-xs font-semibold text-[#091322]"
-                  >
-                    {activeZones.map((z) => (
-                      <option key={z.district} value={z.district}>
-                        {z.district} ({z.eta})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <CustomSelect
+                  value={district}
+                  onChange={setDistrict}
+                  variant="white"
+                  className="w-full"
+                  icon={<MapPin className="w-3.5 h-3.5 text-[#22A8E3]" />}
+                  options={activeZones.map((z) => ({
+                    value: z.district,
+                    label: z.district,
+                    sublabel: `Base ${formatLKR(z.baseFee)} • ${z.eta}`,
+                  }))}
+                />
               )}
               <div className="text-xs space-y-1.5">
                 <div className="flex justify-between">

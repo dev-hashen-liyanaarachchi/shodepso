@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Plus, Sliders, X } from "lucide-react";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 
 export interface SpecRow {
   uid: string;
@@ -100,17 +101,13 @@ export function SpecsBuilder({
           <label className="text-[11px] font-bold text-slate-600 block mb-1">
             Item Condition
           </label>
-          <select
+          <CustomSelect
             value={condition}
-            onChange={(e) => onConditionChange(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
-          >
-            {ITEM_CONDITIONS.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+            onChange={onConditionChange}
+            variant="white"
+            className="w-full"
+            options={ITEM_CONDITIONS.map((c) => ({ value: c, label: c }))}
+          />
         </div>
 
         <div>

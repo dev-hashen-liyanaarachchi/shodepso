@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { BuyerRequest, BuyerRequestOffer } from "@/types/marketplace";
@@ -514,36 +515,36 @@ export default function BuyerRequestsPage() {
                 className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] pl-8 pr-3 py-2 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
               />
             </div>
-            <select
+            <CustomSelect
               value={catFilter}
-              onChange={(e) => {
-                setCatFilter(e.target.value);
+              onChange={(val) => {
+                setCatFilter(val);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2 text-xs font-bold text-[#091322]"
-            >
-              <option value="all">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select
+              size="sm"
+              className="min-w-[155px]"
+              options={[
+                { value: "all", label: "All Categories" },
+                ...categories.map((c) => ({ value: c.slug, label: c.name })),
+              ]}
+            />
+            <CustomSelect
               value={districtFilter}
-              onChange={(e) => {
-                setDistrictFilter(e.target.value);
+              onChange={(val) => {
+                setDistrictFilter(val);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2 text-xs font-bold text-[#091322]"
-            >
-              <option value="all">All Districts</option>
-              {SRI_LANKA_DISTRICTS.map((d) => (
-                <option key={d.name} value={d.name}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              size="sm"
+              align="right"
+              className="min-w-[145px]"
+              options={[
+                { value: "all", label: "All Districts" },
+                ...SRI_LANKA_DISTRICTS.map((d) => ({
+                  value: d.name,
+                  label: d.name,
+                })),
+              ]}
+            />
           </div>
         </div>
 
@@ -1135,17 +1136,15 @@ export default function BuyerRequestsPage() {
                 <label className="text-xs font-bold text-slate-600 block mb-1">
                   Category
                 </label>
-                <select
+                <CustomSelect
                   value={reqCat}
-                  onChange={(e) => setReqCat(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-semibold"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.slug}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setReqCat}
+                  className="w-full"
+                  options={categories.map((c) => ({
+                    value: c.slug,
+                    label: c.name,
+                  }))}
+                />
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">
@@ -1165,17 +1164,15 @@ export default function BuyerRequestsPage() {
                 <label className="text-xs font-bold text-slate-600 block mb-1">
                   Delivery District
                 </label>
-                <select
+                <CustomSelect
                   value={reqDistrict}
-                  onChange={(e) => setReqDistrict(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-semibold"
-                >
-                  {SRI_LANKA_DISTRICTS.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setReqDistrict}
+                  className="w-full"
+                  options={SRI_LANKA_DISTRICTS.map((d) => ({
+                    value: d.name,
+                    label: d.name,
+                  }))}
+                />
               </div>
             </div>
 
@@ -1321,23 +1318,26 @@ export default function BuyerRequestsPage() {
                 <label className="text-xs font-bold text-slate-600 block mb-1">
                   Attach Your Product Listing (Optional)
                 </label>
-                <select
+                <CustomSelect
                   value={offerProductId}
-                  onChange={(e) => {
-                    const pid = e.target.value;
+                  onChange={(pid) => {
                     setOfferProductId(pid);
                     const p = myVendorProducts.find((x) => x.id === pid);
                     if (p) setOfferPrice(String(p.price));
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-semibold"
-                >
-                  <option value="">-- Custom Offer (No Catalog Link) --</option>
-                  {myVendorProducts.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title} ({formatLKR(p.price)})
-                    </option>
-                  ))}
-                </select>
+                  className="w-full"
+                  options={[
+                    {
+                      value: "",
+                      label: "Custom Offer (No Catalog Link)",
+                    },
+                    ...myVendorProducts.map((p) => ({
+                      value: p.id,
+                      label: p.title,
+                      sublabel: formatLKR(p.price),
+                    })),
+                  ]}
+                />
               </div>
             )}
 

@@ -17,6 +17,7 @@ import {
   Store,
   Zap,
 } from "lucide-react";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import {
   calcDiscountPercent,
@@ -155,21 +156,21 @@ export function BentoHero({
                 Open Store
               </Link>
 
-              <div className="inline-flex items-center gap-1.5 bg-white border border-[#22A8E3]/25 rounded-xl px-2.5 py-1.5 shadow-xs">
-                <MapPin className="w-3.5 h-3.5 text-[#22A8E3] shrink-0" />
-                <select
+              <div className="inline-flex items-center gap-1.5 bg-white border border-[#22A8E3]/25 rounded-xl px-1.5 py-1 shadow-xs">
+                <CustomSelect
                   value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                  className="text-xs font-bold text-[#091322] bg-transparent focus:outline-none cursor-pointer"
-                  aria-label="Select district"
-                >
-                  {SRI_LANKA_DISTRICTS.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-                <span className="px-2 py-0.5 rounded-lg bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold">
+                  onChange={setDistrict}
+                  variant="white"
+                  size="sm"
+                  icon={<MapPin className="w-3.5 h-3.5 text-[#22A8E3]" />}
+                  className="border-0 shadow-none ring-0 py-1 px-2"
+                  options={SRI_LANKA_DISTRICTS.map((d) => ({
+                    value: d.name,
+                    label: d.name,
+                    sublabel: d.eta,
+                  }))}
+                />
+                <span className="px-2 py-0.5 rounded-lg bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold mr-1">
                   {districtInfo.eta}
                 </span>
               </div>

@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import {
   ChatMessage,
@@ -1254,18 +1255,19 @@ export function LiveChatPanel({
                 Related Order # (Optional)
               </label>
               {myOrdersForSelect.length > 0 ? (
-                <select
+                <CustomSelect
                   value={complaintOrderNo}
-                  onChange={(e) => setComplaintOrderNo(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-[#22A8E3]"
-                >
-                  <option value="">-- General / No Specific Order --</option>
-                  {myOrdersForSelect.map((o) => (
-                    <option key={o.id} value={o.orderNumber}>
-                      {o.orderNumber} ({o.items.length} item(s))
-                    </option>
-                  ))}
-                </select>
+                  onChange={setComplaintOrderNo}
+                  className="w-full"
+                  options={[
+                    { value: "", label: "General / No Specific Order" },
+                    ...myOrdersForSelect.map((o) => ({
+                      value: o.orderNumber,
+                      label: o.orderNumber,
+                      sublabel: `${o.items.length} item(s)`,
+                    })),
+                  ]}
+                />
               ) : (
                 <input
                   value={complaintOrderNo}
@@ -1355,19 +1357,17 @@ export function LiveChatPanel({
                 <label className="text-xs font-bold text-slate-600 block mb-1">
                   Select Seller Store *
                 </label>
-                <select
-                  required
+                <CustomSelect
                   value={directVendorId}
-                  onChange={(e) => setDirectVendorId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-2.5 text-xs font-bold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
-                >
-                  <option value="">-- Choose Store --</option>
-                  {vendors.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.storeName} ({v.city} • {v.status})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setDirectVendorId}
+                  placeholder="Choose Store..."
+                  className="w-full"
+                  options={vendors.map((v) => ({
+                    value: v.id,
+                    label: v.storeName,
+                    sublabel: `${v.city} • ${v.status}`,
+                  }))}
+                />
               </div>
             )}
 

@@ -21,6 +21,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import { useMarketplace } from "@/context/MarketplaceContext";
@@ -471,17 +472,16 @@ function AccountHubContent() {
                     <label className="text-xs font-bold text-slate-600 block mb-1">
                       District
                     </label>
-                    <select
+                    <CustomSelect
                       value={district}
-                      onChange={(e) => setDistrict(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                    >
-                      {SRI_LANKA_DISTRICTS.map((d) => (
-                        <option key={d.name} value={d.name}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setDistrict}
+                      className="w-full"
+                      options={SRI_LANKA_DISTRICTS.map((d) => ({
+                        value: d.name,
+                        label: d.name,
+                        sublabel: d.eta,
+                      }))}
+                    />
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-600 block mb-1">

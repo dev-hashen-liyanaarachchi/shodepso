@@ -25,6 +25,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Pagination } from "@/components/ui/Pagination";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import {
@@ -254,18 +255,21 @@ export function SellerFinanceDashboard({ vendor }: { vendor: Vendor }) {
             )}
           </div>
 
-          <select
+          <CustomSelect
             value={methodFilter}
-            onChange={(e) =>
-              setMethodFilter(e.target.value as "all" | PaymentMethod)
+            onChange={(val) =>
+              setMethodFilter(val as "all" | PaymentMethod)
             }
-            className="rounded-xl border border-slate-200 bg-[#F7FBFE] px-3 py-1.5 text-xs font-bold text-[#091322] w-fit"
-          >
-            <option value="all">All Payment Channels</option>
-            <option value="cod">Cash on Delivery (COD)</option>
-            <option value="bank_transfer">Bank Transfer (Slip)</option>
-            <option value="card">Card Payment</option>
-          </select>
+            size="sm"
+            align="right"
+            className="min-w-[175px]"
+            options={[
+              { value: "all", label: "All Payment Channels" },
+              { value: "cod", label: "Cash on Delivery (COD)" },
+              { value: "bank_transfer", label: "Bank Transfer (Slip)" },
+              { value: "card", label: "Card Payment" },
+            ]}
+          />
         </div>
       </div>
 
@@ -775,19 +779,20 @@ export function SellerFinanceDashboard({ vendor }: { vendor: Vendor }) {
                 <label className="text-xs font-bold text-slate-600 block mb-1">
                   Bank
                 </label>
-                <select
+                <CustomSelect
                   value={bankName}
-                  onChange={(e) => setBankName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold"
-                >
-                  <option>Commercial Bank of Ceylon</option>
-                  <option>Sampath Bank</option>
-                  <option>Hatton National Bank (HNB)</option>
-                  <option>Bank of Ceylon (BOC)</option>
-                  <option>People&apos;s Bank</option>
-                  <option>Nations Trust Bank (NTB)</option>
-                  <option>Seylan Bank</option>
-                </select>
+                  onChange={setBankName}
+                  className="w-full"
+                  options={[
+                    "Commercial Bank of Ceylon",
+                    "Sampath Bank",
+                    "Hatton National Bank (HNB)",
+                    "Bank of Ceylon (BOC)",
+                    "People's Bank",
+                    "Nations Trust Bank (NTB)",
+                    "Seylan Bank",
+                  ].map((b) => ({ value: b, label: b }))}
+                />
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">

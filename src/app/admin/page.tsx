@@ -37,6 +37,7 @@ import { ShodepsoLogo } from "@/components/brand/ShodepsoLogo";
 import { LiveChatPanel } from "@/components/chat/LiveChatPanel";
 import { AdminOverviewDashboard } from "@/components/dashboard/AdminOverviewDashboard";
 import { AdminFinanceConsole } from "@/components/finance/AdminFinanceConsole";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Pagination } from "@/components/ui/Pagination";
 import { ReturnStatusChain } from "@/components/ui/ReturnStatusChain";
 import { useMarketplace } from "@/context/MarketplaceContext";
@@ -736,19 +737,18 @@ export default function AdminPanelPage() {
                         </td>
                         <td className="px-4 py-3.5 text-slate-600">{v.city}</td>
                         <td className="px-4 py-3.5">
-                          <select
-                            value={v.commissionRate}
-                            onChange={(e) =>
-                              updateVendorCommission(v.id, Number(e.target.value))
+                          <CustomSelect
+                            value={String(v.commissionRate)}
+                            onChange={(val) =>
+                              updateVendorCommission(v.id, Number(val))
                             }
-                            className="rounded-lg border border-slate-200 bg-[#F7FBFE] px-2 py-1 text-xs font-bold"
-                          >
-                            {[5, 6, 7, 8, 10, 12, 15].map((rate) => (
-                              <option key={rate} value={rate}>
-                                {rate}%
-                              </option>
-                            ))}
-                          </select>
+                            size="sm"
+                            className="w-24"
+                            options={[5, 6, 7, 8, 10, 12, 15].map((rate) => ({
+                              value: String(rate),
+                              label: `${rate}%`,
+                            }))}
+                          />
                         </td>
                         <td className="px-4 py-3.5 uppercase text-[10px] font-extrabold">
                           {v.status}
@@ -985,37 +985,43 @@ export default function AdminPanelPage() {
                     className="rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3] w-48"
                   />
                 </div>
-                <select
+                <CustomSelect
                   value={orderVendorFilter}
-                  onChange={(e) => {
-                    setOrderVendorFilter(e.target.value);
+                  onChange={(val) => {
+                    setOrderVendorFilter(val);
                     setOrdersPage(1);
                   }}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
-                >
-                  <option value="all">All Stores</option>
-                  {vendors.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.storeName}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  variant="white"
+                  size="sm"
+                  className="min-w-[140px]"
+                  options={[
+                    { value: "all", label: "All Stores" },
+                    ...vendors.map((v) => ({
+                      value: v.id,
+                      label: v.storeName,
+                    })),
+                  ]}
+                />
+                <CustomSelect
                   value={orderStatusFilter}
-                  onChange={(e) => {
-                    setOrderStatusFilter(e.target.value);
+                  onChange={(val) => {
+                    setOrderStatusFilter(val);
                     setOrdersPage(1);
                   }}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="packed">Packed</option>
-                  <option value="shipped">Shipped</option>
-                  <option value="delivered">Delivered</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
+                  variant="white"
+                  size="sm"
+                  align="right"
+                  className="min-w-[135px]"
+                  options={[
+                    { value: "all", label: "All Statuses" },
+                    { value: "pending", label: "Pending" },
+                    { value: "confirmed", label: "Confirmed" },
+                    { value: "packed", label: "Packed" },
+                    { value: "shipped", label: "Shipped" },
+                    { value: "delivered", label: "Delivered" },
+                    { value: "cancelled", label: "Cancelled" },
+                  ]}
+                />
               </div>
             </div>
 
@@ -1464,25 +1470,25 @@ export default function AdminPanelPage() {
                     className="rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs font-semibold w-48 focus:outline-none focus:border-[#22A8E3]"
                   />
                 </div>
-                <select
+                <CustomSelect
                   value={auditFilter}
-                  onChange={(e) => {
+                  onChange={(val) => {
                     setAuditFilter(
-                      e.target.value as
-                        | "all"
-                        | "cancellations"
-                        | "returns"
-                        | "payments"
+                      val as "all" | "cancellations" | "returns" | "payments"
                     );
                     setAuditPage(1);
                   }}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#091322]"
-                >
-                  <option value="all">All Events</option>
-                  <option value="cancellations">Cancellations Only</option>
-                  <option value="returns">Returns Only</option>
-                  <option value="payments">Payments Only</option>
-                </select>
+                  variant="white"
+                  size="sm"
+                  align="right"
+                  className="min-w-[155px]"
+                  options={[
+                    { value: "all", label: "All Events" },
+                    { value: "cancellations", label: "Cancellations Only" },
+                    { value: "returns", label: "Returns Only" },
+                    { value: "payments", label: "Payments Only" },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={() => void refreshAuditLogs()}
@@ -1706,24 +1712,33 @@ export default function AdminPanelPage() {
               <label className="text-xs font-bold text-slate-600 block mb-1">
                 Default Interactive Live Stage Mode (Homepage)
               </label>
-              <select
+              <CustomSelect
                 value={stageMode}
-                onChange={(e) => setStageMode(e.target.value as LiveStageMode)}
-                className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-bold text-[#091322]"
-              >
-                <option value="spotlight">
-                  ★ Admin Spotlight / Sponsored Picks (Pin products in Product Moderation)
-                </option>
-                <option value="flash">
-                  🔥 Top Discounts &amp; Flash Deals (Highest % OFF first)
-                </option>
-                <option value="bestsellers">
-                  🏆 Best Sellers &amp; Top Rated (Most Sold + Highest Rating)
-                </option>
-                <option value="newest">
-                  ⚡ New Arrivals (Latest Published Products)
-                </option>
-              </select>
+                onChange={(val) => setStageMode(val as LiveStageMode)}
+                className="w-full"
+                options={[
+                  {
+                    value: "spotlight",
+                    label: "★ Admin Spotlight / Sponsored Picks",
+                    sublabel: "Pin products in Product Moderation",
+                  },
+                  {
+                    value: "flash",
+                    label: "🔥 Top Discounts & Flash Deals",
+                    sublabel: "Highest % OFF first",
+                  },
+                  {
+                    value: "bestsellers",
+                    label: "🏆 Best Sellers & Top Rated",
+                    sublabel: "Most Sold + Highest Rating",
+                  },
+                  {
+                    value: "newest",
+                    label: "⚡ New Arrivals",
+                    sublabel: "Latest Published Products",
+                  },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">

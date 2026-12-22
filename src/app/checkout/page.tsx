@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { StoreShell } from "@/components/layout/StoreShell";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { Order, PaymentMethod } from "@/types/marketplace";
 import {
@@ -354,17 +355,16 @@ export default function CheckoutPage() {
                     <label className="text-xs font-bold text-slate-600 block mb-1">
                       District (ETA: {shippingSummary.zone.eta})
                     </label>
-                    <select
+                    <CustomSelect
                       value={district}
-                      onChange={(e) => setDistrict(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-semibold text-[#091322] focus:outline-none focus:border-[#22A8E3]"
-                    >
-                      {activeZones.map((z) => (
-                        <option key={z.district} value={z.district}>
-                          {z.district} — Base {formatLKR(z.baseFee)} ({z.eta})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setDistrict}
+                      className="w-full"
+                      options={activeZones.map((z) => ({
+                        value: z.district,
+                        label: z.district,
+                        sublabel: `Base ${formatLKR(z.baseFee)} • ${z.eta}`,
+                      }))}
+                    />
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-600 block mb-1">
