@@ -283,51 +283,68 @@ export default function OrdersTrackingPage() {
                     </div>
                   </div>
 
-                  {/* Rejected Bank Slip Alert + R2 Re-Upload Action */}
+                  {/* Rejected Bank Slip Alert */}
                   {order.paymentMethod === "bank_transfer" &&
-                    order.paymentStatus === "rejected" && (
-                      <div className="px-6 py-3.5 bg-rose-50 border-b border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="flex items-start gap-2.5 text-xs text-rose-900">
-                          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                          <div>
-                            <p className="font-extrabold">
-                              Bank Transfer Slip Rejected by SHODEPSO Admin
-                            </p>
-                            <p className="text-rose-700 mt-0.5">
-                              {order.paymentRejectionReason ||
-                                "Please upload a clear, valid bank transfer receipt matching your order total."}
-                            </p>
+                    order.paymentStatus === "rejected" && (() => {
+                      const allCancelled =
+                        order.items.length > 0 &&
+                        order.items.every((i) => i.status === "cancelled");
+                      return (
+                        <div className="px-6 py-3.5 bg-rose-50 border-b border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-start gap-2.5 text-xs text-rose-900">
+                            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                            <div>
+                              <p className="font-extrabold">
+                                {allCancelled
+                                  ? "Bank Transfer Slip Rejected — Order Automatically Cancelled"
+                                  : "Bank Transfer Slip Rejected by SHODEPSO Admin"}
+                              </p>
+                              <p className="text-rose-700 mt-0.5">
+                                <strong>Reason:</strong>{" "}
+                                {order.paymentRejectionReason ||
+                                  "The submitted bank transfer receipt could not be verified."}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer shrink-0 w-fit">
-                          {reuploadingOrderId === order.id ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              Uploading...
-                            </>
+                          {allCancelled ? (
+                            <Link
+                              href="/shop"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold shrink-0 w-fit transition-colors"
+                            >
+                              Place New Order →
+                            </Link>
                           ) : (
-                            <>
-                              <Upload className="w-3.5 h-3.5" />
-                              Re-Upload Bank Slip
-                            </>
+                            <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer shrink-0 w-fit">
+                              {reuploadingOrderId === order.id ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  Uploading...
+                                </>
+                              ) : (
+                                <>
+                                  <Upload className="w-3.5 h-3.5" />
+                                  Re-Upload Bank Slip
+                                </>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/*,.pdf"
+                                className="hidden"
+                                disabled={reuploadingOrderId === order.id}
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  setReuploadingOrderId(order.id);
+                                  await reuploadBankSlip(order.id, file);
+                                  setReuploadingOrderId(null);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
                           )}
-                          <input
-                            type="file"
-                            accept="image/*,.pdf"
-                            className="hidden"
-                            disabled={reuploadingOrderId === order.id}
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              setReuploadingOrderId(order.id);
-                              await reuploadBankSlip(order.id, file);
-                              setReuploadingOrderId(null);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                      </div>
-                    )}
+                        </div>
+                      );
+                    })()}
 
                   <div className="divide-y divide-slate-100">
                     {order.items.map((item) => {

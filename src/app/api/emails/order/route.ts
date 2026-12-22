@@ -9,7 +9,11 @@ interface EmailOrderItem {
 }
 
 interface OrderEmailPayload {
-  type: "order_placed" | "status_update" | "order_cancelled";
+  type:
+    | "order_placed"
+    | "status_update"
+    | "order_cancelled"
+    | "bank_slip_rejected";
   to: string;
   customerName: string;
   orderNumber: string;
@@ -246,6 +250,84 @@ function buildOrderCancelledHtml(payload: OrderEmailPayload): string {
 </html>`;
 }
 
+function buildBankSlipRejectedHtml(payload: OrderEmailPayload): string {
+  const reason = escapeHtml(
+    payload.cancelReason ||
+      "We could not verify the bank transfer slip submitted for this order."
+  );
+  const itemRows = (payload.items || [])
+    .map(
+      (item) => `
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #E2E8F0;font-size:13px;color:#091322;">
+          <strong>${escapeHtml(item.productTitle)}</strong><br/>
+          <span style="font-size:11px;color:#64748B;">${escapeHtml(item.variantLabel)} × ${item.quantity}</span>
+        </td>
+        <td style="padding:10px 0;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#091322;text-align:right;white-space:nowrap;">
+          ${formatRs(item.unitPrice * item.quantity)}
+        </td>
+      </tr>`
+    )
+    .join("");
+
+  return `
+<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#F4FAFE;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:580px;margin:24px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #FECDD3;box-shadow:0 8px 28px rgba(9,19,34,0.08);">
+    <div style="background:#091322;padding:26px 28px;text-align:center;border-bottom:4px solid #E11D48;">
+      ${buildBrandLogoLockup()}
+      <h1 style="margin:0;color:#FFFFFF;font-size:21px;font-weight:800;">
+        Bank Slip Rejected &amp; Order Cancelled
+      </h1>
+      <p style="margin:6px 0 0;color:#FDA4AF;font-size:13px;font-weight:700;">
+        Order #${escapeHtml(payload.orderNumber)}
+      </p>
+    </div>
+    <div style="padding:26px 28px;">
+      <p style="margin:0 0 14px;font-size:14px;color:#091322;line-height:1.6;">
+        Hi <strong>${escapeHtml(payload.customerName)}</strong>,<br/>
+        Our finance verification team reviewed the bank transfer slip submitted for order <strong>#${escapeHtml(payload.orderNumber)}</strong> and could not approve the payment. As a result, this order has been <strong>automatically cancelled</strong> and the reserved items have been returned to store inventory.
+      </p>
+      <div style="background:#FFF1F2;border:1px solid #FECDD3;border-radius:14px;padding:14px 18px;margin-bottom:20px;">
+        <p style="margin:0 0 4px;font-size:11px;font-weight:800;text-transform:uppercase;color:#BE123C;letter-spacing:0.5px;">
+          Rejection Reason
+        </p>
+        <p style="margin:0;font-size:13px;color:#091322;line-height:1.5;font-weight:600;">
+          ${reason}
+        </p>
+      </div>
+      ${
+        itemRows
+          ? `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:20px;">
+              <thead>
+                <tr>
+                  <th align="left" style="padding-bottom:6px;border-bottom:2px solid #091322;font-size:11px;text-transform:uppercase;color:#64748B;">Cancelled Item(s)</th>
+                  <th align="right" style="padding-bottom:6px;border-bottom:2px solid #091322;font-size:11px;text-transform:uppercase;color:#64748B;">Amount</th>
+                </tr>
+              </thead>
+              <tbody>${itemRows}</tbody>
+            </table>`
+          : ""
+      }
+      <p style="margin:0 0 22px;font-size:13px;color:#475569;line-height:1.6;">
+        If you believe this was a mistake or have already made a valid transfer, please contact <strong>support@shodepso.com</strong> with your bank reference number, or place a new order with a clear bank transfer receipt or Cash on Delivery.
+      </p>
+      <div style="text-align:center;">
+        <a href="https://shodepso.com/shop" style="display:inline-block;background:#091322;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:800;padding:12px 26px;border-radius:12px;">
+          Browse SHODEPSO Marketplace →
+        </a>
+      </div>
+    </div>
+    <div style="background:#091322;padding:16px 28px;text-align:center;color:#94A3B8;font-size:11px;line-height:1.6;">
+      <strong style="color:#E2E8F0;">Please do not reply to this automated email (noreply@shodepso.com).</strong><br/>
+      Need help? Contact <a href="mailto:support@shodepso.com" style="color:#38BDF8;text-decoration:none;font-weight:700;">support@shodepso.com</a>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const payload = (await req.json()) as OrderEmailPayload;
@@ -277,12 +359,14 @@ export async function POST(req: NextRequest) {
 
     const isPlaced = payload.type === "order_placed";
     const isCancelled = payload.type === "order_cancelled";
+    const isBankRejected = payload.type === "bank_slip_rejected";
     const statusLower = (payload.newStatus || "").toLowerCase();
 
-    // Only send emails for placed, cancelled, shipped, and delivered
+    // Only send emails for placed, cancelled, bank_slip_rejected, shipped, and delivered
     if (
       !isPlaced &&
       !isCancelled &&
+      !isBankRejected &&
       statusLower !== "shipped" &&
       statusLower !== "delivered"
     ) {
@@ -294,6 +378,8 @@ export async function POST(req: NextRequest) {
 
     const subject = isPlaced
       ? `SHODEPSO Order Confirmed — #${payload.orderNumber}`
+      : isBankRejected
+      ? `Bank Slip Rejected & Order Cancelled — #${payload.orderNumber}`
       : isCancelled
       ? `Order Cancelled — #${payload.orderNumber}`
       : statusLower === "delivered"
@@ -302,6 +388,8 @@ export async function POST(req: NextRequest) {
 
     const html = isPlaced
       ? buildOrderPlacedHtml(payload)
+      : isBankRejected
+      ? buildBankSlipRejectedHtml(payload)
       : isCancelled
       ? buildOrderCancelledHtml(payload)
       : buildStatusUpdateHtml(payload);

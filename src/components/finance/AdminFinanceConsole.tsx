@@ -1886,18 +1886,41 @@ export function AdminFinanceConsole() {
                 />
               </div>
             ) : (
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Rejection Reason (Shown to Customer) *
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={verifyReason}
-                  onChange={(e) => setVerifyReason(e.target.value)}
-                  placeholder="e.g., Slip image is blurry / transferred amount does not match order total..."
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium"
-                />
+              <div className="space-y-3">
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-[11px] text-rose-800 font-semibold">
+                  Rejecting this slip will <strong>auto-cancel the order</strong>,{" "}
+                  <strong>restore product stock</strong>, and{" "}
+                  <strong>email the customer</strong> automatically.
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    "Payment not received in SHODEPSO bank account",
+                    "Transferred amount does not match order total",
+                    "Invalid, blurry, or unreadable bank slip",
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setVerifyReason(preset)}
+                      className="px-2 py-1 rounded-lg bg-[#F7FBFE] hover:bg-rose-50 border border-slate-200 text-[10px] font-bold text-[#091322] cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Rejection Reason (Sent to Customer via Email) *
+                  </label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={verifyReason}
+                    onChange={(e) => setVerifyReason(e.target.value)}
+                    placeholder="e.g., Payment not received / transferred amount does not match order total..."
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium"
+                  />
+                </div>
               </div>
             )}
 
@@ -1916,7 +1939,7 @@ export function AdminFinanceConsole() {
                 : verifyModal.mode === "collect_cod"
                 ? "Confirm COD Cash Collected → Credit Ledger"
                 : verifyModal.mode === "reject_bank"
-                ? "Reject Bank Slip & Notify Buyer"
+                ? "Reject Slip, Cancel Order & Restore Stock"
                 : "Approve Payment & Activate Escrow"}
             </button>
           </form>

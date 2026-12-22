@@ -3563,31 +3563,80 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
 
     const decision = options?.decision || "approve";
-    const { error } = await supabase.rpc("admin_verify_order_payment", {
-      target_order_id: orderId,
-      decision,
-      payment_ref: options?.paymentRef?.trim() || "",
-      rejection_reason: options?.rejectionReason?.trim() || "",
-      collected_amount:
-        options?.collectedAmount !== undefined ? options.collectedAmount : null,
-    });
+    const targetOrder = orders.find((o) => o.id === orderId);
+    const cleanRejectionReason =
+      options?.rejectionReason?.trim() ||
+      "Invalid or unverified bank transfer slip. Order has been automatically cancelled.";
+
+    const { data: rpcRes, error } = await supabase.rpc(
+      "admin_verify_order_payment",
+      {
+        target_order_id: orderId,
+        decision,
+        payment_ref: options?.paymentRef?.trim() || "",
+        rejection_reason: decision === "reject" ? cleanRejectionReason : "",
+        collected_amount:
+          options?.collectedAmount !== undefined
+            ? options.collectedAmount
+            : null,
+      }
+    );
 
     if (error) {
       notify(error.message, "warning");
       return false;
     }
 
+    let rejectEmailSent = false;
+    if (decision === "reject" && targetOrder?.customerEmail) {
+      try {
+        const emailRes = await fetch("/api/emails/order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "bank_slip_rejected",
+            to: targetOrder.customerEmail,
+            customerName: targetOrder.customerName || "Valued Customer",
+            orderNumber: targetOrder.orderNumber,
+            total: targetOrder.total,
+            cancelReason: cleanRejectionReason,
+            items: targetOrder.items
+              .filter((i) => i.status !== "cancelled")
+              .map((i) => ({
+                productTitle: i.productTitle,
+                variantLabel: i.variantLabel,
+                quantity: i.quantity,
+                unitPrice: i.unitPrice,
+              })),
+          }),
+        });
+        const emailJson = (await emailRes.json()) as { ok?: boolean };
+        rejectEmailSent = Boolean(emailRes.ok && emailJson.ok);
+      } catch {
+        // non-blocking
+      }
+    }
+
+    const restoredUnits = Number(
+      (rpcRes as { restored_units?: number } | null)?.restored_units ?? 0
+    );
+
     await Promise.all([
       refreshData(),
       refreshFinancialLedger(),
       refreshAuditLogs(),
     ]);
-    notify(
-      decision === "approve"
-        ? "Payment verified & logged to live Financial Ledger!"
-        : "Bank transfer slip rejected — customer can re-upload a clear receipt.",
-      decision === "approve" ? "success" : "info"
-    );
+
+    if (decision === "approve") {
+      notify("Payment verified & logged to live Financial Ledger!", "success");
+    } else {
+      notify(
+        rejectEmailSent
+          ? `Bank slip rejected! Order auto-cancelled, +${restoredUnits} unit(s) restored to stock & customer emailed.`
+          : `Bank slip rejected! Order auto-cancelled & +${restoredUnits} unit(s) restored to live stock.`,
+        "info"
+      );
+    }
     return true;
   };
 

@@ -140,6 +140,17 @@ export default function AdminPanelPage() {
   const [forceCancelReason, setForceCancelReason] = useState("");
   const [forceCancelling, setForceCancelling] = useState(false);
 
+  // Admin Reject Bank Slip Modal State (Auto-cancels order + restores stock + emails buyer)
+  const [rejectSlipModal, setRejectSlipModal] = useState<{
+    orderId: string;
+    orderNumber: string;
+    customerName: string;
+    total: number;
+    bankSlipUrl?: string | null;
+  } | null>(null);
+  const [rejectSlipReason, setRejectSlipReason] = useState("");
+  const [rejectingSlip, setRejectingSlip] = useState(false);
+
   // Reset admin lock if account changes
   useEffect(() => {
     setAdminUnlocked(false);
@@ -1090,7 +1101,9 @@ export default function AdminPanelPage() {
                           <div className="flex items-center gap-2 shrink-0">
                             {allItemsCancelled ? (
                               <span className="px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold uppercase">
-                                Cancelled • No Payment
+                                {order.paymentStatus === "rejected"
+                                  ? "Slip Rejected • Cancelled"
+                                  : "Cancelled • No Payment"}
                               </span>
                             ) : (
                               <>
@@ -1117,6 +1130,26 @@ export default function AdminPanelPage() {
                                       : "Verify & Mark Paid"}
                                   </button>
                                 )}
+                                {order.paymentMethod === "bank_transfer" &&
+                                  order.paymentStatus !== "paid" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRejectSlipModal({
+                                          orderId: order.id,
+                                          orderNumber: order.orderNumber,
+                                          customerName: order.customerName,
+                                          total: order.total,
+                                          bankSlipUrl: order.bankSlipUrl,
+                                        });
+                                        setRejectSlipReason("");
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[11px] font-extrabold cursor-pointer transition-colors"
+                                    >
+                                      <XCircle className="w-3 h-3" />
+                                      Reject Slip
+                                    </button>
+                                  )}
                               </>
                             )}
                           </div>
@@ -2009,6 +2042,129 @@ export default function AdminPanelPage() {
                 <button
                   type="button"
                   onClick={() => setForceCancelModal(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-[#091322] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* ADMIN REJECT BANK SLIP MODAL (Auto-Cancels Order, Restores Stock & Emails Buyer) */}
+        {rejectSlipModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="fixed inset-0 bg-[#091322]/65 backdrop-blur-sm"
+              onClick={() => !rejectingSlip && setRejectSlipModal(null)}
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (rejectingSlip || !rejectSlipReason.trim()) return;
+                setRejectingSlip(true);
+                const ok = await verifyOrderPayment(rejectSlipModal.orderId, {
+                  decision: "reject",
+                  rejectionReason: rejectSlipReason,
+                });
+                setRejectingSlip(false);
+                if (ok) {
+                  setRejectSlipModal(null);
+                  setRejectSlipReason("");
+                }
+              }}
+              className="relative z-10 w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-3xl shadow-2xl border border-rose-200 p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-[#091322] flex items-center gap-2">
+                  <XCircle className="w-5 h-5 text-rose-600" />
+                  Reject Bank Slip &amp; Cancel Order
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => !rejectingSlip && setRejectSlipModal(null)}
+                  className="p-1.5 rounded-xl bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs space-y-1 text-rose-950">
+                <p>
+                  <strong>Order:</strong> {rejectSlipModal.orderNumber} •{" "}
+                  <strong>{rejectSlipModal.customerName}</strong>
+                </p>
+                <p>
+                  <strong>Total:</strong> {formatLKR(rejectSlipModal.total)}
+                </p>
+                <p className="text-[11px] text-rose-700 pt-1">
+                  Rejecting this slip will{" "}
+                  <strong>automatically cancel all items</strong>,{" "}
+                  <strong>restore product stock</strong>, log to Audit Log, and{" "}
+                  <strong>email the customer</strong>.
+                </p>
+              </div>
+
+              {rejectSlipModal.bankSlipUrl && (
+                <div className="rounded-2xl border border-slate-200 bg-[#F7FBFE] p-2">
+                  <img
+                    src={rejectSlipModal.bankSlipUrl}
+                    alt="Uploaded Bank Slip"
+                    className="w-full max-h-44 object-contain rounded-xl bg-white"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1.5">
+                  Quick Rejection Reasons
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Payment not received in SHODEPSO bank account",
+                    "Transferred amount does not match order total",
+                    "Invalid, edited, or unreadable bank slip",
+                    "Duplicate receipt already used on another order",
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRejectSlipReason(preset)}
+                      className="px-2.5 py-1 rounded-lg bg-[#F7FBFE] hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-[10px] font-bold text-[#091322] cursor-pointer text-left"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Rejection Reason (Sent to Customer via Email) *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={rejectSlipReason}
+                  onChange={(e) => setRejectSlipReason(e.target.value)}
+                  placeholder="Enter exact reason why this bank transfer slip was rejected..."
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7FBFE] p-3 text-xs font-medium focus:outline-none focus:border-rose-400"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={rejectingSlip || !rejectSlipReason.trim()}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {rejectingSlip
+                    ? "Cancelling, Restoring Stock & Emailing..."
+                    : "Reject Slip, Cancel & Restore Stock"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRejectSlipModal(null)}
                   className="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-bold text-[#091322] cursor-pointer"
                 >
                   Close
