@@ -67,6 +67,8 @@ export interface StoreFinanceSummary {
   netSellerProfit: number;
   inTransitBalance: number;
   inEscrowBalance: number;
+  netEscrowBalance: number;
+  unabsorbedReturnFees: number;
   returnFrozenBalance: number;
   releasedEarnings: number;
   paidOutTotal: number;
@@ -370,6 +372,19 @@ export function buildStoreFinanceSummaries(params: {
         )
       );
 
+      const feesAbsorbedByReleased = Math.min(
+        releasedEarnings,
+        lifetimeReturnFees
+      );
+      const unabsorbedReturnFees = Math.max(
+        0,
+        round2(lifetimeReturnFees - feesAbsorbedByReleased)
+      );
+      const netEscrowBalance = Math.max(
+        0,
+        round2(inEscrowBalance - unabsorbedReturnFees)
+      );
+
       return {
         vendorId: v.id,
         storeName: v.storeName,
@@ -389,6 +404,8 @@ export function buildStoreFinanceSummaries(params: {
         netSellerProfit: round2(netSellerProfit),
         inTransitBalance: round2(inTransitBalance),
         inEscrowBalance: round2(inEscrowBalance),
+        netEscrowBalance,
+        unabsorbedReturnFees,
         returnFrozenBalance: round2(returnFrozenBalance),
         releasedEarnings: round2(releasedEarnings),
         paidOutTotal: round2(paidOutTotal),

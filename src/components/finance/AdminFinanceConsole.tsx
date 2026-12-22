@@ -211,7 +211,7 @@ export function AdminFinanceConsole() {
     }
 
     const inEscrowTotal = storeSummaries.reduce(
-      (s, st) => s + st.inEscrowBalance,
+      (s, st) => s + st.netEscrowBalance,
       0
     );
     const inTransitTotal = storeSummaries.reduce(
@@ -1269,18 +1269,11 @@ export function AdminFinanceConsole() {
                       {formatLKR(st.returnFrozenBalance)}
                     </td>
                     <td className="px-3 py-3.5 text-right font-bold text-amber-700 tabular-nums">
-                      <p>{formatLKR(st.inEscrowBalance)}</p>
-                      {st.returnRetentionCommission > 0 &&
+                      <p>{formatLKR(st.netEscrowBalance)}</p>
+                      {st.unabsorbedReturnFees > 0 &&
                         st.inEscrowBalance > 0 && (
-                          <p className="text-[10px] font-bold text-slate-500">
-                            Net unlock:{" "}
-                            {formatLKR(
-                              Math.max(
-                                0,
-                                st.inEscrowBalance -
-                                  st.returnRetentionCommission
-                              )
-                            )}
+                          <p className="text-[10px] font-bold text-slate-400">
+                            Gross {formatLKR(st.inEscrowBalance)}
                           </p>
                         )}
                     </td>

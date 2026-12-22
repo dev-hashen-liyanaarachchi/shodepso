@@ -332,17 +332,11 @@ export function SellerFinanceDashboard({ vendor }: { vendor: Vendor }) {
             <Lock className="w-4 h-4 text-amber-600" />
           </div>
           <p className="text-xl font-extrabold text-amber-700 mt-2 tabular-nums">
-            {formatLKR(
-              Math.max(
-                0,
-                storeSummary.inEscrowBalance -
-                  storeSummary.returnRetentionCommission
-              )
-            )}
+            {formatLKR(storeSummary.netEscrowBalance)}
           </p>
           <p className="text-[10px] text-slate-500 mt-1">
-            {storeSummary.returnRetentionCommission > 0
-              ? `Gross ${formatLKR(storeSummary.inEscrowBalance)} − ${formatLKR(storeSummary.returnRetentionCommission)} return fees`
+            {storeSummary.unabsorbedReturnFees > 0
+              ? `Gross ${formatLKR(storeSummary.inEscrowBalance)} − ${formatLKR(storeSummary.unabsorbedReturnFees)} return fees`
               : `In Transit: ${formatLKR(storeSummary.inTransitBalance)} • Frozen: ${formatLKR(storeSummary.returnFrozenBalance)}`}
           </p>
         </div>
@@ -737,12 +731,22 @@ export function SellerFinanceDashboard({ vendor }: { vendor: Vendor }) {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">
-                  Locked in {holdDays}-Day Escrow:
+                  Locked in {holdDays}-Day Escrow (Net):
                 </span>
                 <strong className="text-amber-700 tabular-nums">
-                  {formatLKR(storeSummary.inEscrowBalance)}
+                  {formatLKR(storeSummary.netEscrowBalance)}
                 </strong>
               </div>
+              {storeSummary.unabsorbedReturnFees > 0 && (
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-slate-400">
+                    Return Fees Deducted on Release:
+                  </span>
+                  <span className="font-bold text-rose-600 tabular-nums">
+                    − {formatLKR(storeSummary.unabsorbedReturnFees)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500">Pending Payout Requests:</span>
                 <strong className="text-[#091322] tabular-nums">

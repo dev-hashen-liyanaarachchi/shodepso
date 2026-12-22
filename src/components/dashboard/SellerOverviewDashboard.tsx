@@ -271,10 +271,7 @@ export function SellerOverviewDashboard({
 
   if (!summary) return null;
 
-  const netEscrowUnlock = Math.max(
-    0,
-    summary.inEscrowBalance - summary.returnRetentionCommission
-  );
+  const netEscrowUnlock = summary.netEscrowBalance;
 
   return (
     <div className="space-y-6">

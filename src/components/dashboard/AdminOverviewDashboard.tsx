@@ -260,7 +260,10 @@ export function AdminOverviewDashboard({
       }
     }
 
-    const inEscrow = storeSummaries.reduce((s, st) => s + st.inEscrowBalance, 0);
+    const inEscrow = storeSummaries.reduce(
+      (s, st) => s + st.netEscrowBalance,
+      0
+    );
     const availablePayable = storeSummaries.reduce(
       (s, st) => s + st.availableToWithdraw,
       0
