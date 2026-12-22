@@ -184,7 +184,8 @@ export default function AdminPanelPage() {
   const awaitingBankOrders = orders.filter(
     (o) =>
       o.paymentMethod === "bank_transfer" &&
-      o.paymentStatus === "awaiting_verification"
+      o.paymentStatus === "awaiting_verification" &&
+      o.items.some((i) => i.status !== "cancelled")
   );
   const pendingCodOrdersCount = orders.filter(
     (o) =>
@@ -1003,161 +1004,195 @@ export default function AdminPanelPage() {
             </div>
 
             {filteredOrders.length === 0 ? (
-              <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center text-xs text-slate-500">
+              <div className="rounded-2xl bg-white border border-slate-200 p-10 text-center text-xs text-slate-500">
                 No matching orders found.
               </div>
             ) : (
-              <>
+              <div className="space-y-2.5">
                 {filteredOrders
-                  .slice((ordersPage - 1) * PAGE_SIZE, ordersPage * PAGE_SIZE)
-                  .map((order) => (
-                    <div
-                      key={order.id}
-                      className="rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden"
-                    >
-                      {/* Order Header */}
-                      <div className="px-5 py-4 bg-[#F9FCFE] border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-extrabold text-[#091322]">
+                  .slice((ordersPage - 1) * 10, ordersPage * 10)
+                  .map((order) => {
+                    const allItemsCancelled =
+                      order.items.length > 0 &&
+                      order.items.every((i) => i.status === "cancelled");
+
+                    return (
+                      <div
+                        key={order.id}
+                        className={cn(
+                          "rounded-2xl bg-white border shadow-xs overflow-hidden transition-colors",
+                          allItemsCancelled
+                            ? "border-rose-200/75"
+                            : "border-slate-200/85 hover:border-[#22A8E3]/45"
+                        )}
+                      >
+                        {/* Compact Single-Strip Order Header */}
+                        <div
+                          className={cn(
+                            "px-4 py-2.5 border-b flex flex-col md:flex-row md:items-center justify-between gap-2",
+                            allItemsCancelled
+                              ? "bg-rose-50/45 border-rose-100"
+                              : "bg-[#F8FCFF] border-slate-100"
+                          )}
+                        >
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 text-xs">
+                            <span className="font-extrabold text-[#091322]">
                               {order.orderNumber}
                             </span>
-                            <span className="text-xs text-slate-500">
-                              • {order.customerName} ({order.customerPhone} •{" "}
-                              {order.shippingAddress.district})
+                            <span className="text-[11px] text-slate-400">
+                              {String(order.createdAt).slice(0, 10)}
                             </span>
-                            <span className="px-2.5 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
+                            <span className="text-[11px] text-slate-600 truncate">
+                              <strong>{order.customerName}</strong> •{" "}
+                              {order.customerPhone} •{" "}
+                              {order.shippingAddress.district}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-[#EFF8FD] text-[#0E89C2] text-[10px] font-extrabold uppercase">
                               {order.paymentMethod.replace("_", " ")}
                             </span>
-                          </div>
-                          <p className="text-xs text-slate-500 mt-1">
-                            {order.items.length} item(s) • Total:{" "}
-                            <strong className="text-[#091322]">
+                            <span className="text-xs font-extrabold text-[#091322] tabular-nums">
                               {formatLKR(order.total)}
-                            </strong>
+                            </span>
                             {order.bankSlipUrl && (
                               <a
                                 href={order.bankSlipUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="ml-3 inline-flex items-center gap-1 text-[#0E89C2] font-bold hover:underline"
+                                className="inline-flex items-center gap-1 text-[11px] text-[#0E89C2] font-bold hover:underline"
                               >
-                                View R2 Bank Slip{" "}
-                                <ExternalLink className="w-3 h-3" />
+                                Bank Slip <ExternalLink className="w-3 h-3" />
                               </a>
                             )}
-                          </p>
-                        </div>
+                          </div>
 
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={cn(
-                              "px-3 py-1 rounded-full text-[11px] font-extrabold uppercase",
-                              order.paymentStatus === "paid"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-[#EFF8FD] text-[#0E89C2]"
-                            )}
-                          >
-                            {order.paymentStatus.replace("_", " ")}
-                          </span>
-                          {order.paymentStatus !== "paid" && (
-                            <button
-                              type="button"
-                              onClick={() => verifyOrderPayment(order.id)}
-                              className="px-3.5 py-2 rounded-xl bg-[#091322] hover:bg-[#22A8E3] text-white text-xs font-extrabold cursor-pointer"
-                            >
-                              Verify &amp; Mark Paid
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Item-Level Fulfillment & Admin Force-Cancel Rows */}
-                      <div className="divide-y divide-slate-100">
-                        {order.items.map((item) => {
-                          const itemVendor = getVendorById(item.vendorId);
-                          const isCancelled = item.status === "cancelled";
-                          const isDelivered = item.status === "delivered";
-                          const itemReturn = returnRequests.find(
-                            (r) =>
-                              r.orderItemId === item.id &&
-                              r.requestType === "return"
-                          );
-
-                          return (
-                            <div
-                              key={item.id}
-                              className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <img
-                                  src={item.productImage}
-                                  alt={item.productTitle}
-                                  className="w-12 h-12 rounded-xl object-cover bg-[#F4FAFE] shrink-0"
-                                />
-                                <div className="min-w-0">
-                                  <p className="text-xs font-extrabold text-[#091322] truncate">
-                                    {item.productTitle}
-                                  </p>
-                                  <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-500">
-                                    <span className="inline-flex items-center gap-1 font-bold text-[#0E89C2]">
-                                      <Store className="w-3 h-3" />
-                                      {itemVendor?.storeName || "Store"}
-                                    </span>
-                                    <span>•</span>
-                                    <span>
-                                      {item.variantLabel} × {item.quantity}
-                                    </span>
-                                    <span>•</span>
-                                    <strong className="text-[#091322]">
-                                      {formatLKR(item.unitPrice * item.quantity)}
-                                    </strong>
-                                  </div>
-                                  {isCancelled && (
-                                    <p className="text-[10px] font-extrabold text-rose-600 mt-1">
-                                      Cancelled by{" "}
-                                      {(
-                                        item.cancelledByRole || "user"
-                                      ).toUpperCase()}
-                                      {item.cancelledByName
-                                        ? ` (${item.cancelledByName})`
-                                        : ""}
-                                    </p>
-                                  )}
-                                  {itemReturn && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setActiveTab("returns")}
-                                      className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold cursor-pointer"
-                                    >
-                                      <RotateCcw className="w-3 h-3" />
-                                      Return: {itemReturn.status.toUpperCase()}
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0">
+                            {allItemsCancelled ? (
+                              <span className="px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold uppercase">
+                                Cancelled • No Payment
+                              </span>
+                            ) : (
+                              <>
                                 <span
                                   className={cn(
-                                    "px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase",
-                                    isCancelled
-                                      ? "bg-rose-50 text-rose-700"
-                                      : isDelivered
+                                    "px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
+                                    order.paymentStatus === "paid"
                                       ? "bg-emerald-50 text-emerald-700"
-                                      : "bg-[#EFF8FD] text-[#0E89C2]"
+                                      : order.paymentStatus === "rejected"
+                                      ? "bg-rose-50 text-rose-700"
+                                      : "bg-amber-50 text-amber-800"
                                   )}
                                 >
-                                  {item.status}
+                                  {order.paymentStatus.replace("_", " ")}
                                 </span>
-
-                                {!isCancelled && !isDelivered && (
+                                {order.paymentStatus !== "paid" && (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setForceCancelModal({
-                                        orderId: order.id,
-                                        orderNumber: order.orderNumber,
+                                    onClick={() => verifyOrderPayment(order.id)}
+                                    className="px-3 py-1 rounded-lg bg-[#091322] hover:bg-[#22A8E3] text-white text-[11px] font-extrabold cursor-pointer transition-colors"
+                                  >
+                                    {order.paymentMethod === "cod"
+                                      ? "Mark COD Collected"
+                                      : "Verify & Mark Paid"}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Compact Item Rows */}
+                        <div className="divide-y divide-slate-100">
+                          {order.items.map((item) => {
+                            const itemVendor = getVendorById(item.vendorId);
+                            const isCancelled = item.status === "cancelled";
+                            const isDelivered = item.status === "delivered";
+                            const itemReturn = returnRequests.find(
+                              (r) =>
+                                r.orderItemId === item.id &&
+                                r.requestType === "return"
+                            );
+
+                            return (
+                              <div
+                                key={item.id}
+                                className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                              >
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                  <img
+                                    src={item.productImage}
+                                    alt={item.productTitle}
+                                    className="w-10 h-10 rounded-xl object-cover bg-[#F4FAFE] border border-slate-100 shrink-0"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      <p className="text-xs font-extrabold text-[#091322] truncate max-w-md">
+                                        {item.productTitle}
+                                      </p>
+                                      {itemReturn && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setActiveTab("returns")
+                                          }
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[9px] font-extrabold cursor-pointer"
+                                        >
+                                          <RotateCcw className="w-2.5 h-2.5" />
+                                          Return:{" "}
+                                          {itemReturn.status.toUpperCase()}
+                                        </button>
+                                      )}
+                                      {isCancelled && (
+                                        <span className="text-[10px] font-extrabold text-rose-600">
+                                          • Cancelled by{" "}
+                                          {(
+                                            item.cancelledByRole || "user"
+                                          ).toUpperCase()}
+                                          {item.cancelledByName
+                                            ? ` (${item.cancelledByName})`
+                                            : ""}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                                      <span className="inline-flex items-center gap-1 font-bold text-[#0E89C2]">
+                                        <Store className="w-3 h-3" />
+                                        {itemVendor?.storeName || "Store"}
+                                      </span>
+                                      <span>•</span>
+                                      <span>
+                                        {item.variantLabel} × {item.quantity}
+                                      </span>
+                                      <span>•</span>
+                                      <strong className="text-[#091322] tabular-nums">
+                                        {formatLKR(
+                                          item.unitPrice * item.quantity
+                                        )}
+                                      </strong>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span
+                                    className={cn(
+                                      "px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase",
+                                      isCancelled
+                                        ? "bg-rose-50 text-rose-700"
+                                        : isDelivered
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-[#EFF8FD] text-[#0E89C2]"
+                                    )}
+                                  >
+                                    {item.status}
+                                  </span>
+
+                                  {!isCancelled && !isDelivered && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setForceCancelModal({
+                                          orderId: order.id,
+                                          orderNumber: order.orderNumber,
                                         itemId: item.id,
                                         productTitle: item.productTitle,
                                         vendorName:
@@ -1166,28 +1201,31 @@ export default function AdminPanelPage() {
                                       });
                                       setForceCancelReason("");
                                     }}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold cursor-pointer"
-                                    title="Admin Override: Cancel even after seller confirmed"
-                                  >
-                                    <XCircle className="w-3.5 h-3.5" />
-                                    Admin Force Cancel
-                                  </button>
-                                )}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-extrabold cursor-pointer"
+                                      title="Admin Override: Cancel even after seller confirmed"
+                                    >
+                                      <XCircle className="w-3 h-3" />
+                                      Force Cancel
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                <Pagination
-                  currentPage={ordersPage}
-                  totalItems={filteredOrders.length}
-                  pageSize={PAGE_SIZE}
-                  onPageChange={setOrdersPage}
-                  itemLabel="orders"
-                />
-              </>
+                    );
+                  })}
+                <div className="pt-2">
+                  <Pagination
+                    currentPage={ordersPage}
+                    totalItems={filteredOrders.length}
+                    pageSize={10}
+                    onPageChange={setOrdersPage}
+                    itemLabel="orders"
+                  />
+                </div>
+              </div>
             )}
           </div>
         )}
