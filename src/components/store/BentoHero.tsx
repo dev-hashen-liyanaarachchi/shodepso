@@ -224,19 +224,18 @@ export function BentoHero({
                 <div className="relative z-10 w-full max-w-md rounded-[28px] shodepso-dark-card text-white border border-[#38BDF8]/40 p-6 shadow-2xl space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="px-3 py-1 rounded-full shodepso-cyan-gradient text-[10px] font-extrabold uppercase">
-                      Live Database Connected
+                      Verified Marketplace
                     </span>
                     <span className="text-[11px] font-bold text-[#38BDF8]">
-                      Supabase + R2 Ready
+                      Islandwide Delivery
                     </span>
                   </div>
                   <h2 className="text-lg font-extrabold leading-snug">
-                    Ready for Your First Products!
+                    Start Selling on SHODEPSO
                   </h2>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Sign in, register your first seller store, and upload real
-                    product photos directly to Cloudflare R2 — they&apos;ll appear
-                    right here in this 3D interactive deck!
+                    Register your verified store and showcase your best products
+                    right here to shoppers across Sri Lanka.
                   </p>
                   <div className="flex items-center gap-2.5 pt-1">
                     <Link

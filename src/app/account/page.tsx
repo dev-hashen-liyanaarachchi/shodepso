@@ -420,7 +420,7 @@ function AccountHubContent() {
                     Personal Profile &amp; Default Delivery Address
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Saved in Supabase — auto-fills your checkout form automatically
+                    Saved to your account — auto-fills your checkout form automatically
                   </p>
                 </div>
 

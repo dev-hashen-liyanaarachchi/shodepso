@@ -369,8 +369,8 @@ export function AdminOverviewDashboard({
               Executive Overview &amp; Live Operational Health
             </h2>
             <p className="text-xs text-sky-100/75 mt-0.5">
-              Synced 100% live with Supabase Ledger, {holdDays}-Day Escrow Engine
-              &amp; Cloudflare R2 Media
+              Real-time platform analytics, {holdDays}-day buyer protection
+              escrow &amp; store performance
             </p>
           </div>
 

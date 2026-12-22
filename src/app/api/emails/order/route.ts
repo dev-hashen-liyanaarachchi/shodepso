@@ -208,7 +208,7 @@ function buildStatusUpdateHtml(payload: OrderEmailPayload): string {
 function buildOrderCancelledHtml(payload: OrderEmailPayload): string {
   const byText =
     payload.cancelledBy === "admin"
-      ? "SHODEPSO Admin Support (dispute / override cancellation)"
+      ? "SHODEPSO Customer Support"
       : payload.cancelledBy === "seller"
       ? "the seller store upon your request"
       : "your request prior to seller confirmation";
@@ -287,7 +287,7 @@ function buildBankSlipRejectedHtml(payload: OrderEmailPayload): string {
     <div style="padding:26px 28px;">
       <p style="margin:0 0 14px;font-size:14px;color:#091322;line-height:1.6;">
         Hi <strong>${escapeHtml(payload.customerName)}</strong>,<br/>
-        Our finance verification team reviewed the bank transfer slip submitted for order <strong>#${escapeHtml(payload.orderNumber)}</strong> and could not approve the payment. As a result, this order has been <strong>automatically cancelled</strong> and the reserved items have been returned to store inventory.
+        Our finance verification team reviewed the bank transfer slip submitted for order <strong>#${escapeHtml(payload.orderNumber)}</strong> and could not approve the payment. As a result, this order has been <strong>automatically cancelled</strong>.
       </p>
       <div style="background:#FFF1F2;border:1px solid #FECDD3;border-radius:14px;padding:14px 18px;margin-bottom:20px;">
         <p style="margin:0 0 4px;font-size:11px;font-weight:800;text-transform:uppercase;color:#BE123C;letter-spacing:0.5px;">

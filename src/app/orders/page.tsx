@@ -178,7 +178,7 @@ export default function OrdersTrackingPage() {
               Sign in to view your orders
             </h2>
             <p className="text-xs text-slate-500">
-              Your order history is protected by Supabase Row Level Security.
+              Sign in to view your orders, track deliveries, and manage returns.
             </p>
             <Link
               href="/auth"

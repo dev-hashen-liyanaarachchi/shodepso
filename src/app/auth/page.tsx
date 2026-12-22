@@ -116,25 +116,25 @@ function AuthContent() {
           <div>
             <ShodepsoLogo variant="dark" showTagline size="md" />
             <h1 className="text-2xl sm:text-3xl font-extrabold mt-8 leading-tight">
-              Live Multi-Vendor{" "}
+              Trusted Multi-Vendor{" "}
               <span className="text-gradient-cyan-light">
                 Commerce Account
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-3 leading-relaxed">
-              Secured by Supabase Authentication, PostgreSQL Row Level Security,
-              and Cloudflare R2 edge media storage.
+              Shop islandwide with verified sellers, protected checkout,
+              real-time order tracking, and dedicated buyer support.
             </p>
           </div>
 
           <div className="mt-8 pt-6 border-t border-white/10 space-y-2 text-xs text-sky-100/80">
             <p className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#38BDF8] shrink-0" />
-              Real customer order history &amp; live tracking
+              Complete order history &amp; live delivery tracking
             </p>
             <p className="flex items-center gap-2">
               <Store className="w-4 h-4 text-[#38BDF8] shrink-0" />
-              Apply as a verified seller &amp; upload to Cloudflare R2
+              Open your verified store &amp; reach islandwide buyers
             </p>
           </div>
         </div>
@@ -340,10 +340,11 @@ function AuthContent() {
                   Store Registered!
                 </h2>
                 <p className="text-xs text-slate-600 max-w-md mx-auto">
-                  <strong>{submittedStore}</strong> has been saved to Supabase.
+                  <strong>{submittedStore}</strong> has been registered
+                  successfully.
                   {currentUser.role === "admin"
-                    ? " Because you are an Admin, it was auto-approved!"
-                    : " Once Super Admin approves your store, you can start publishing products."}
+                    ? " Your store has been auto-approved."
+                    : " Once SHODEPSO approves your store, you can start publishing products."}
                 </p>
                 <div className="flex justify-center gap-2">
                   <Link
@@ -438,7 +439,7 @@ function AuthContent() {
 
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Store Logo (Uploads to Cloudflare R2)
+                    Store Logo
                   </label>
                   <label className="flex items-center justify-center gap-2 border-2 border-dashed border-[#22A8E3]/40 rounded-xl p-3 bg-[#F7FBFE] cursor-pointer hover:bg-[#EFF8FD] text-xs font-bold text-[#091322]">
                     <Upload className="w-4 h-4 text-[#22A8E3]" />

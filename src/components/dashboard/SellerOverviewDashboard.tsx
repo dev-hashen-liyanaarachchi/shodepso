@@ -296,8 +296,8 @@ export function SellerOverviewDashboard({
               Store Analytics &amp; Live Settlement Pulse
             </h2>
             <p className="text-xs text-sky-100/75">
-              100% Live Supabase Earnings • {holdDays}-Day Escrow Protected •
-              Instant R2 Catalog
+              Real-Time Store Earnings • {holdDays}-Day Escrow Protected •
+              Verified Marketplace Catalog
             </p>
           </div>
 

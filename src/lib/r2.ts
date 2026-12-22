@@ -54,7 +54,7 @@ export async function uploadFileToR2(
   };
 
   if (!res.ok || !data.key) {
-    throw new Error(data.error || "Failed to upload file to Cloudflare R2");
+    throw new Error(data.error || "File upload failed. Please try again.");
   }
 
   return {

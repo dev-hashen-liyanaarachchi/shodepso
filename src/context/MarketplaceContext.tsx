@@ -2942,7 +2942,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           notify(
             err instanceof Error
               ? err.message
-              : "Image upload to Cloudflare R2 failed",
+              : "Product image upload failed",
             "warning"
           );
           return null;
@@ -3041,7 +3041,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
 
     await refreshData();
-    notify(`Published "${input.title}" with R2 media!`, "success");
+    notify(`Published "${input.title}" successfully!`, "success");
     return mapProduct(inserted);
   };
 
@@ -3061,7 +3061,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           notify(
             err instanceof Error
               ? err.message
-              : "Image upload to Cloudflare R2 failed",
+              : "Product image upload failed",
             "warning"
           );
           return false;
@@ -3202,8 +3202,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     await refreshData();
     notify(
       r2Result.deletedCount > 0
-        ? `Product & ${r2Result.deletedCount} R2 image(s) deleted cleanly!`
-        : "Product deleted from Supabase & R2!",
+        ? `Product and ${r2Result.deletedCount} image(s) deleted successfully.`
+        : "Product deleted permanently.",
       "info"
     );
   };
@@ -3369,7 +3369,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         notify(
           err instanceof Error
             ? err.message
-            : "Store logo upload to Cloudflare R2 failed",
+            : "Store logo upload failed",
           "warning"
         );
         return;
@@ -3657,7 +3657,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       }
       await refreshData();
       notify(
-        "New bank slip uploaded to R2! Awaiting SHODEPSO Admin verification.",
+        "New bank transfer slip uploaded! Awaiting SHODEPSO Finance verification.",
         "success"
       );
       return true;
@@ -3734,7 +3734,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       return;
     }
     await refreshData();
-    notify("Live storefront settings updated in Supabase!", "success");
+    notify("Storefront settings updated successfully!", "success");
   };
 
   const updateShippingZone = async (

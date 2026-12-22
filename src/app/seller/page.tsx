@@ -580,8 +580,8 @@ export default function SellerCenterPage() {
             Seller Sign-In Required
           </h1>
           <p className="text-xs text-slate-500">
-            Sign in with your Supabase account to access your SHODEPSO Seller
-            Center and upload products to Cloudflare R2.
+            Sign in to your SHODEPSO account to access Seller Center and manage
+            your store.
           </p>
           <div className="flex justify-center gap-2 pt-2">
             <Link
@@ -824,7 +824,7 @@ export default function SellerCenterPage() {
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 Commission Tier: <strong>{vendor.commissionRate}%</strong> •
-                Cloudflare R2 Media Enabled
+                Verified Marketplace Store
               </p>
             </div>
           </div>
@@ -835,7 +835,7 @@ export default function SellerCenterPage() {
             className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold shadow-lg shadow-[#22A8E3]/25 hover:brightness-105 cursor-pointer w-fit"
           >
             <Plus className="w-4 h-4" />
-            Add Product (R2 Upload)
+            Add New Product
           </button>
         </div>
 
@@ -998,7 +998,7 @@ export default function SellerCenterPage() {
                                 onClick={() => setDeletingProduct(p)}
                                 className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                                 aria-label="Delete product"
-                                title="Delete from Supabase & R2"
+                                title="Delete product permanently"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1638,7 +1638,7 @@ export default function SellerCenterPage() {
 
               <div className="flex-1 space-y-2">
                 <p className="text-xs font-extrabold text-[#091322]">
-                  Store Logo (Cloudflare R2)
+                  Store Logo
                 </p>
                 <p className="text-[11px] text-slate-500">
                   Upload or replace your store logo anytime — appears on your
@@ -1839,7 +1839,7 @@ export default function SellerCenterPage() {
                   )}
                 >
                   {inspectBusy
-                    ? "Updating DB Inventory..."
+                    ? "Updating Inventory..."
                     : inspectModal.condition === "good"
                     ? `Restock +${inspectModal.quantity} to Live Stock`
                     : "Confirm Bad / Damaged Stock"}
@@ -2071,8 +2071,8 @@ export default function SellerCenterPage() {
                   Edit Product
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  ID: {editingProduct.id.slice(0, 8)} • Updates Supabase &amp;
-                  Cloudflare R2
+                  Product ID: {editingProduct.id.slice(0, 8)} • Changes publish
+                  immediately
                 </p>
               </div>
               <button
@@ -2161,7 +2161,7 @@ export default function SellerCenterPage() {
 
                 <label className="flex items-center justify-center gap-2 border-2 border-dashed border-[#22A8E3]/40 rounded-xl p-3 bg-[#F7FBFE] hover:bg-[#EFF8FD] cursor-pointer text-xs font-bold text-[#091322]">
                   <ImagePlus className="w-4 h-4 text-[#22A8E3]" />
-                  <span>Add More Product Photos (R2 Upload)</span>
+                  <span>Add More Product Photos</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -2567,11 +2567,9 @@ export default function SellerCenterPage() {
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              This will permanently remove the product record from{" "}
-              <strong>Supabase</strong> and delete all{" "}
-              <strong>{deletingProduct.imageKeys.length || 1} image(s)</strong>{" "}
-              stored under <code>products/{deletingProduct.id.slice(0, 8)}…</code>{" "}
-              in <strong>Cloudflare R2</strong>.
+              This will permanently remove this product and all{" "}
+              <strong>{deletingProduct.imageKeys.length || 1} product image(s)</strong>{" "}
+              from your store catalog. This action cannot be undone.
             </p>
 
             <div className="flex items-center gap-2.5 pt-1">
@@ -2584,7 +2582,7 @@ export default function SellerCenterPage() {
                 {deleteBusy ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Deleting DB &amp; R2...
+                    Deleting Product...
                   </>
                 ) : (
                   "Yes, Delete Permanently"
@@ -2614,11 +2612,11 @@ export default function SellerCenterPage() {
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h3 className="text-lg font-extrabold text-[#091322]">
-                  Publish Product to Supabase + R2
+                  Publish New Product
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Images upload directly to R2 under{" "}
-                  <code>products/&#123;product_id&#125;/...</code>
+                  Add product photos, pricing, specifications, and delivery
+                  details.
                 </p>
               </div>
               <button
@@ -3062,7 +3060,7 @@ export default function SellerCenterPage() {
                   onChange={(e) => setNewFlash(e.target.checked)}
                   className="accent-[#22A8E3] w-4 h-4"
                 />
-                Feature in Live Flash Drops
+                Feature in Flash Deals
               </label>
 
               <button
@@ -3073,10 +3071,10 @@ export default function SellerCenterPage() {
                 {publishing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Uploading to R2 &amp; Saving to Supabase...
+                    Publishing Product...
                   </>
                 ) : (
-                  "Publish Product Live"
+                  "Publish Product"
                 )}
               </button>
             </form>

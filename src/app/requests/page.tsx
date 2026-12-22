@@ -1192,7 +1192,7 @@ export default function BuyerRequestsPage() {
 
             <div>
               <label className="text-xs font-bold text-slate-600 block mb-1">
-                Reference Photo (Optional — Cloudflare R2)
+                Reference Photo (Optional)
               </label>
               <label className="flex items-center gap-3 p-3 rounded-2xl border-2 border-dashed border-[#22A8E3]/35 bg-[#F7FBFE] hover:bg-[#EFF8FD] cursor-pointer">
                 {reqImagePreview ? (

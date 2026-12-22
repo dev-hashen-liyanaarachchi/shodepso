@@ -175,7 +175,7 @@ export default function HomePage() {
           <div className="rounded-3xl bg-white border border-slate-200 p-14 text-center flex flex-col items-center gap-3">
             <Loader2 className="w-7 h-7 text-[#22A8E3] animate-spin" />
             <p className="text-xs font-bold text-slate-500">
-              Loading live products from Supabase...
+              Loading marketplace products...
             </p>
           </div>
         ) : activeProducts.length === 0 ? (
@@ -184,11 +184,11 @@ export default function HomePage() {
               <Package className="w-6 h-6" />
             </div>
             <h3 className="text-base font-extrabold text-[#091322]">
-              Your Live Database is Ready!
+              New Arrivals Coming Soon
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              No products have been published yet. Sign in, open a Seller Store,
-              and add your first product with Cloudflare R2 image uploads!
+              No products are listed yet. Open your verified Seller Store and
+              publish your first product today!
             </p>
             <div className="flex flex-wrap justify-center gap-2.5 pt-2">
               <Link
@@ -198,10 +198,10 @@ export default function HomePage() {
                 <Plus className="w-3.5 h-3.5" /> Open Store &amp; Add Products
               </Link>
               <Link
-                href="/admin"
+                href="/stores"
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#091322] text-white text-xs font-bold"
               >
-                Super Admin Console
+                Browse Stores
               </Link>
             </div>
           </div>

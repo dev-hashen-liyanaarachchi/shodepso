@@ -207,7 +207,7 @@ export default function CheckoutPage() {
               <span className="font-extrabold text-[#091322]">
                 {placedOrder.orderNumber}
               </span>{" "}
-              has been saved to Supabase and routed to your verified sellers.
+              has been placed and routed to your verified sellers.
             </p>
 
             <div className="mt-6 rounded-2xl bg-[#F7FBFE] border border-slate-200 p-4 text-left text-xs space-y-2">
@@ -260,8 +260,8 @@ export default function CheckoutPage() {
             Secure Multi-Vendor Checkout
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Islandwide delivery with Cash on Delivery or Bank Transfer (R2
-            Receipt Upload) — Card Payments Coming Soon
+            Islandwide delivery with Cash on Delivery or Bank Transfer — Card
+            Payments Coming Soon
           </p>
         </div>
 
@@ -539,8 +539,7 @@ export default function CheckoutPage() {
                           Click to Upload Bank Transfer Receipt *
                         </span>
                         <span className="text-[10px] text-slate-400">
-                          PNG, JPG or PDF • Verified by SHODEPSO Admin via
-                          Cloudflare R2
+                          PNG, JPG or PDF • Verified by SHODEPSO Finance Team
                         </span>
                         <input
                           type="file"

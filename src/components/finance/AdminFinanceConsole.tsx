@@ -466,8 +466,8 @@ export function AdminFinanceConsole() {
               Enterprise Payments, Escrow &amp; Commission Intelligence
             </h2>
             <p className="text-xs text-slate-500">
-              100% Live Supabase Ledger • {holdDays}-Day Escrow Hold •{" "}
-              {returnShare}% Return Commission Retention (Daraz/Amazon Standard)
+              Real-Time Financial Ledger • {holdDays}-Day Escrow Hold •{" "}
+              {returnShare}% Return Commission Policy
             </p>
           </div>
 
@@ -1031,7 +1031,7 @@ export function AdminFinanceConsole() {
                               setSlipPreviewUrl(order.bankSlipUrl || null)
                             }
                             className="relative w-16 h-16 rounded-2xl overflow-hidden border-2 border-[#22A8E3]/40 bg-[#F4FAFE] shrink-0 group cursor-pointer"
-                            title="Click to inspect R2 bank slip"
+                            title="Click to inspect bank slip"
                           >
                             <img
                               src={order.bankSlipUrl}
@@ -1563,7 +1563,7 @@ export function AdminFinanceConsole() {
               </h3>
               <p className="text-xs text-slate-500">
                 Payouts are strictly validated against each store&apos;s{" "}
-                {holdDays}-day released escrow balance in Supabase
+                {holdDays}-day released escrow balance
               </p>
             </div>
             {filteredPayouts.length === 0 ? (
@@ -1778,7 +1778,7 @@ export function AdminFinanceConsole() {
           <div className="relative z-10 max-w-2xl w-full bg-white rounded-3xl p-4 shadow-2xl space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-[#091322]">
-                Customer Bank Transfer Slip (Cloudflare R2)
+                Customer Bank Transfer Slip
               </h3>
               <div className="flex items-center gap-2">
                 <a

@@ -333,7 +333,7 @@ export default function AdminPanelPage() {
             Super Admin Sign-In Required
           </h1>
           <p className="text-xs text-slate-500">
-            Sign in with your Supabase Admin account to manage vendors, products,
+            Sign in with your Administrator account to manage vendors, products,
             orders, payouts, and storefront CMS.
           </p>
           <Link
@@ -527,7 +527,7 @@ export default function AdminPanelPage() {
               </button>
               <span className="hidden lg:inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400">
                 <Database className="w-3 h-3" />
-                Live DB + R2
+                System Online
               </span>
             </div>
           </div>
@@ -598,7 +598,7 @@ export default function AdminPanelPage() {
               SHODEPSO Command Console
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              100% Live Supabase PostgreSQL • Cloudflare R2 Storage
+              SHODEPSO Marketplace Operations &amp; Governance
             </p>
           </div>
           <button
@@ -606,7 +606,7 @@ export default function AdminPanelPage() {
             onClick={() => void refreshData()}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#22A8E3] text-xs font-bold text-[#091322] cursor-pointer w-fit"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-[#22A8E3]" /> Sync Live Data
+            <RefreshCw className="w-3.5 h-3.5 text-[#22A8E3]" /> Refresh Data
           </button>
         </div>
 
@@ -940,14 +940,14 @@ export default function AdminPanelPage() {
                             onClick={() => {
                               if (
                                 window.confirm(
-                                  `Permanently delete "${p.title}" from Supabase & Cloudflare R2?`
+                                  `Permanently delete "${p.title}" and all its product images?`
                                 )
                               ) {
                                 void deleteProduct(p.id);
                               }
                             }}
                             className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 align-middle cursor-pointer"
-                            title="Delete from Supabase & R2"
+                            title="Delete product permanently"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1486,8 +1486,8 @@ export default function AdminPanelPage() {
                   Platform Governance &amp; Audit Log ({filteredAuditLogs.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Tamper-evident database trail tracking exactly who cancelled
-                  orders, resolved returns, or verified payments.
+                  Complete governance trail tracking order cancellations,
+                  returns, and payment verifications.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1641,7 +1641,7 @@ export default function AdminPanelPage() {
               <Settings className="w-5 h-5 text-[#22A8E3]" />
               <div>
                 <h2 className="text-base font-extrabold text-[#091322]">
-                  Live Storefront CMS (Saved in Supabase)
+                  Storefront CMS
                 </h2>
                 <p className="text-xs text-slate-500">
                   Changes update shodepso.com for all visitors immediately
@@ -1813,7 +1813,7 @@ export default function AdminPanelPage() {
               type="submit"
               className="px-6 py-3 rounded-2xl shodepso-cyan-gradient text-white text-xs font-extrabold shadow-lg shadow-[#22A8E3]/25 cursor-pointer"
             >
-              Save Changes to Supabase
+              Save Storefront Changes
             </button>
           </form>
         )}
@@ -1823,18 +1823,17 @@ export default function AdminPanelPage() {
           <div className="mt-6 rounded-3xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100">
               <h2 className="text-base font-extrabold text-[#091322]">
-                Islandwide District Shipping Rates ({shippingZones.length} Live
+                Islandwide District Shipping Rates ({shippingZones.length} Active
                 Zones)
               </h2>
               <p className="text-xs text-slate-500">
-                100% Live Supabase rates — First 1 kg uses Base Fee; each extra
-                kg adds Extra/kg rate.
+                First 1 kg uses the Base Fee; each additional kg adds the
+                Extra/kg rate.
               </p>
             </div>
             {shippingZones.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
-                Run <code>supabase/shipping_and_specs_migration.sql</code> in
-                Supabase SQL Editor to seed all 25 Sri Lanka districts.
+                No district shipping zones configured yet.
               </div>
             ) : (
               <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
@@ -2207,7 +2206,7 @@ export default function AdminPanelPage() {
                     Admin Refund Settlement
                   </h3>
                   <p className="text-[11px] text-emerald-700 font-bold">
-                    Daraz / Amazon Standard • 100% Buyer Refund
+                    SHODEPSO Buyer Protection • 100% Buyer Refund
                   </p>
                 </div>
                 <button
